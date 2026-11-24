@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import { executeFromNode } from '@/lib/workflows/execute';
 import { ALL_MODELS } from '@/lib/fal/models';
@@ -6,6 +7,9 @@ import { buildCreateArgs } from '../../../electron/ipc/higgsfield';
 import topview from '@/lib/topview/gpt-image-25.generated.json';
 import type { WorkflowNodeData } from '@/types/workflow';
 import type { Node } from '@xyflow/react';
+
+// 纯 node 环境下没有 window；本测试只需要一个可 defineProperty 的宿主对象
+(globalThis as { window?: unknown }).window ??= globalThis;
 
 describe('GPT Image 2.5 across Canvas and Studio', () => {
   it.each(['flare', 'sunburst'])('preserves Topview %s, quality, resolution and reference edits', async (variant) => {

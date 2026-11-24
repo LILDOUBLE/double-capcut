@@ -2,46 +2,169 @@ import { useCallback } from 'react';
 import type { Clip } from '@/types/timeline';
 import type { Asset } from '@/types/project';
 import { clipEffectiveDuration } from '@/types/timeline';
+import { ANIM_IN_PRESETS, ANIM_OUT_PRESETS, DEFAULT_ANIM_DURATION } from '@/lib/editor/clip-animation';
+import { MIX_MODES, MIX_MODE_LABELS, MASK_TYPES, MASK_TYPE_LABELS } from '@/lib/editor/transition-render';
+import { SOUND_EFFECT_PRESETS } from '@/lib/editor/sound-effects';
+
+interface ClipUpdate {
+  speed?: number;
+  opacity?: number;
+  volume?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  posX?: number;
+  posY?: number;
+  scale?: number;
+  rotation?: number;
+  animIn?: string;
+  animOut?: string;
+  animDuration?: number;
+  brightness?: number;
+  temperature?: number;
+  mixMode?: string;
+  maskType?: string;
+  maskFeather?: number;
+  maskInvert?: boolean;
+  speedMode?: 'normal' | 'curve';
+  voiceMode?: string;
+  cutoutMode?: string;
+  cutoutBgColor?: string;
+  soundEffect?: string;
+  pitch?: number;
+  contrast?: number;
+  saturate?: number;
+}
 
 interface ClipPropertiesPanelProps {
   clip: Clip | null;
   asset: Asset | null;
-  onUpdateClip: (clipId: string, updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV'>>) => void;
-  onAddKeyframe: (clipId: string, property: 'opacity' | 'volume', time: number, value: number) => void;
+  /** 面板分栏：picture=变速+画面（默认），audio=声音+音量关键帧，color=调色，animation=出入场动画 */
+  show?: 'picture' | 'audio' | 'color' | 'animation';
+  onUpdateClip: (clipId: string, updates: ClipUpdate) => void;
+  onSetFade?: (clipId: string, side: 'in' | 'out', seconds: number) => void;
+  onAddKeyframe: (clipId: string, property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation', time: number, value: number) => void;
   onRemoveKeyframe: (clipId: string, index: number) => void;
   onClose: () => void;
+}
+
+/** 剪映式音量显示：unity=0dB，0=-∞dB */
+function formatDb(volume: number): string {
+  if (volume <= 0) return '-\u221E dB';
+  const db = 20 * Math.log10(volume);
+  return `${db >= 0 ? '+' : ''}${db.toFixed(1)}dB`;
+}
+
+/**
+ * 剪映式参数行：label + 拖动滑杆 + 可直接键入的数值框。
+ * 数值框失焦/回车提交并 clamp；双击滑杆重置默认值。
+ */
+function SliderRow(props: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  /** 数值框显示倍率（如比例 0–1 显示为 0–100 时用 100） */
+  unitScale?: number;
+  unit?: string;
+  decimals?: number;
+  /** 覆盖显示文字（如 dB）：此时数值框仍按线性值键入 */
+  display?: string;
+  onChange: (v: number) => void;
+  defaultValue?: number;
+  /** 剪映式菱形关键帧按钮（有值=点亮） */
+  kfValue?: number | undefined;
+  onAddKf?: () => void;
+}) {
+  const scale = props.unitScale ?? 1;
+  const decimals = props.decimals ?? 0;
+  const displayNum = (props.value * scale).toFixed(decimals);
+  const commit = (raw: string) => {
+    const n = parseFloat(raw);
+    if (!Number.isFinite(n)) return;
+    const v = Math.max(props.min, Math.min(props.max, n / scale));
+    props.onChange(v);
+  };
+  return (
+    <div
+      className="clip-properties-panel__row"
+      onDoubleClick={() => props.defaultValue !== undefined && props.onChange(props.defaultValue)}
+      title={props.defaultValue !== undefined ? '双击重置' : undefined}
+    >
+      <span className="clip-properties-panel__label">{props.label}</span>
+      <input
+        type="range"
+        className="clip-properties-panel__slider"
+        min={props.min}
+        max={props.max}
+        step={props.step}
+        value={props.value}
+        onChange={(e) => props.onChange(parseFloat(e.target.value))}
+      />
+      {props.display !== undefined && props.unit === undefined && props.unitScale === undefined ? (
+        <span className="clip-properties-panel__value">{props.display}</span>
+      ) : (
+        <span className="clip-properties-panel__numwrap">
+          <input
+            type="number"
+            className="clip-properties-panel__num"
+            min={props.min * scale}
+            max={props.max * scale}
+            step={props.step * scale}
+            defaultValue={props.display ?? displayNum}
+            key={props.display ?? displayNum}
+            onBlur={(e) => commit(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { commit((e.target as HTMLInputElement).value); (e.target as HTMLInputElement).blur(); }
+            }}
+          />
+          {props.unit && <span className="clip-properties-panel__unit">{props.unit}</span>}
+        </span>
+      )}
+      {props.onAddKf && (
+        <button
+          type="button"
+          className={`clip-properties-panel__kf-diamond${props.kfValue !== undefined ? ' clip-properties-panel__kf-diamond--active' : ''}`}
+          title="添加关键帧"
+          onClick={props.onAddKf}
+        >
+          ◆
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function ClipPropertiesPanel({
   clip,
   asset,
+  show = 'picture',
   onUpdateClip,
+  onSetFade,
   onAddKeyframe,
   onRemoveKeyframe,
-  onClose,
 }: ClipPropertiesPanelProps) {
   const isAudio = asset?.type === 'audio';
+  const isImage = asset?.type === 'image';
+  // 当前分栏显示哪类关键帧（保留原始索引：删除按钮按 clip.keyframes 索引走）
+  const kfPropsForTab: Record<string, string[]> = {
+    audio: ['volume'],
+    picture: ['opacity', 'posX', 'posY', 'scale', 'rotation'],
+    animation: ['opacity', 'posX', 'posY', 'scale', 'rotation'],
+    color: [],
+  };
+  const kfProps = kfPropsForTab[show] ?? ['opacity'];
+  const KF_LABELS: Record<string, string> = {
+    opacity: '不透明度', volume: '音量', posX: '位置X', posY: '位置Y', scale: '缩放', rotation: '旋转',
+  };
+  const visibleKeyframes = clip
+    ? clip.keyframes.map((kf, index) => ({ kf, index })).filter(({ kf }) => kfProps.includes(kf.property))
+    : [];
 
-  const handleSpeedChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+  const update = useCallback(
+    (updates: ClipUpdate) => {
       if (!clip) return;
-      onUpdateClip(clip.id, { speed: parseFloat(e.target.value) });
-    },
-    [clip, onUpdateClip],
-  );
-
-  const handleOpacityChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (!clip) return;
-      onUpdateClip(clip.id, { opacity: parseFloat(e.target.value) });
-    },
-    [clip, onUpdateClip],
-  );
-
-  const handleVolumeChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (!clip) return;
-      onUpdateClip(clip.id, { volume: parseFloat(e.target.value) });
+      onUpdateClip(clip.id, updates);
     },
     [clip, onUpdateClip],
   );
@@ -56,29 +179,38 @@ export function ClipPropertiesPanel({
     onUpdateClip(clip.id, { flipV: !clip.flipV });
   }, [clip, onUpdateClip]);
 
+  const handleFade = useCallback(
+    (side: 'in' | 'out', seconds: number) => {
+      if (!clip || !onSetFade) return;
+      onSetFade(clip.id, side, seconds);
+    },
+    [clip, onSetFade],
+  );
+
   const handleAddKeyframe = useCallback(
-    (property: 'opacity' | 'volume') => {
+    (property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation') => {
       if (!clip) return;
       const midTime = clipEffectiveDuration(clip) / 2;
-      const value = clip[property];
+      const value =
+        property === 'opacity' || property === 'volume'
+          ? clip[property]
+          : (clip[property] ?? 0);
       onAddKeyframe(clip.id, property, midTime, value);
     },
     [clip, onAddKeyframe],
   );
 
+  const panelTitle =
+    show === 'audio' ? '音频' : show === 'color' ? '调色' : show === 'animation' ? '动画' : '画面';
+
   if (!clip) {
     return (
       <div className="clip-properties-panel">
         <div className="clip-properties-panel__header">
-          <span className="clip-properties-panel__title">Inspector</span>
-          <button className="clip-properties-panel__close" onClick={onClose}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <path d="m4.13 3.05a4.264 4.264 0 0 0 -1.08 1.08 6.143 6.143 0 0 0 -1.05 3.68v8.38c0 3.64 2.17 5.81 5.81 5.81h7.47v-20h-7.47a6.143 6.143 0 0 0 -3.68 1.05zm4.37 6.921a.75.75 0 1 1 1.056-1.061l2.56 2.56a.749.749 0 0 1 0 1.06l-2.56 2.56a.75.75 0 0 1 -1.056-1.061l2.025-2.029zm13.5-2.161v8.38a6.143 6.143 0 0 1 -1.05 3.68 4.264 4.264 0 0 1 -1.08 1.08 5.779 5.779 0 0 1 -3.09 1.03v-19.95c3.28.21 5.22 2.34 5.22 5.78z"/>
-            </svg>
-          </button>
+          <span className="clip-properties-panel__title">{panelTitle}</span>
         </div>
         <div className="clip-properties-panel__empty">
-          <span className="clip-properties-panel__empty-text">No clip selected</span>
+          <span className="clip-properties-panel__empty-text">未选中片段</span>
         </div>
       </div>
     );
@@ -88,121 +220,514 @@ export function ClipPropertiesPanel({
     <div className="clip-properties-panel">
       <div className="clip-properties-panel__header">
         <span className="clip-properties-panel__title">{clip.name}</span>
-        <button className="clip-properties-panel__close" onClick={onClose}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <path d="m4.13 3.05a4.264 4.264 0 0 0 -1.08 1.08 6.143 6.143 0 0 0 -1.05 3.68v8.38c0 3.64 2.17 5.81 5.81 5.81h7.47v-20h-7.47a6.143 6.143 0 0 0 -3.68 1.05zm4.37 6.921a.75.75 0 1 1 1.056-1.061l2.56 2.56a.749.749 0 0 1 0 1.06l-2.56 2.56a.75.75 0 0 1 -1.056-1.061l2.025-2.029zm13.5-2.161v8.38a6.143 6.143 0 0 1 -1.05 3.68 4.264 4.264 0 0 1 -1.08 1.08 5.779 5.779 0 0 1 -3.09 1.03v-19.95c3.28.21 5.22 2.34 5.22 5.78z"/>
-          </svg>
-        </button>
       </div>
 
-      {/* Transform */}
-      <div className="clip-properties-panel__section">
-        <div className="clip-properties-panel__section-title">Transform</div>
-        <div className="clip-properties-panel__toggle-row">
-          <button
-            className={`clip-properties-panel__toggle-btn${clip.flipH ? ' clip-properties-panel__toggle-btn--active' : ''}`}
-            onClick={handleFlipH}
-          >
-            Flip H
-          </button>
-          <button
-            className={`clip-properties-panel__toggle-btn${clip.flipV ? ' clip-properties-panel__toggle-btn--active' : ''}`}
-            onClick={handleFlipV}
-          >
-            Flip V
-          </button>
-        </div>
-      </div>
+      {/* ============ 画面页 ============ */}
+      {show === 'picture' && (
+        <>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">变速</div>
+            <SliderRow
+              label="倍速"
+              min={0.25}
+              max={4}
+              step={0.25}
+              value={clip.speed}
+              decimals={2}
+              unit="x"
+              onChange={(v) => update({ speed: v })}
+              defaultValue={1}
+            />
+            <div className="clip-properties-panel__toggle-row">
+              <button
+                className={`clip-properties-panel__toggle-btn${(clip.speedMode ?? 'normal') === 'normal' ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ speedMode: 'normal' })}
+                title="声音音调随速度变化"
+              >
+                常规
+              </button>
+              <button
+                className={`clip-properties-panel__toggle-btn${clip.speedMode === 'curve' ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ speedMode: 'curve' })}
+                title="变速保持声音音调（剪映曲线变速近似）"
+              >
+                曲线(保音调)
+              </button>
+            </div>
+          </div>
 
-      {/* Speed */}
-      <div className="clip-properties-panel__section">
-        <div className="clip-properties-panel__section-title">Speed</div>
-        <div className="clip-properties-panel__row">
-          <span className="clip-properties-panel__label">Rate</span>
-          <input
-            type="range"
-            className="clip-properties-panel__slider"
-            min={0.25}
-            max={4}
-            step={0.25}
-            value={clip.speed}
-            onChange={handleSpeedChange}
-          />
-          <span className="clip-properties-panel__value">{clip.speed.toFixed(2)}x</span>
-        </div>
-      </div>
+          {!isAudio && (
+            <div className="clip-properties-panel__section">
+              <div className="clip-properties-panel__section-title">画面</div>
+              <SliderRow
+                label="位置X"
+                min={-1}
+                max={1}
+                step={0.01}
+                value={clip.posX ?? 0}
+                unitScale={100}
+                unit="%"
+                onChange={(v) => update({ posX: v })}
+                defaultValue={0}
+                kfValue={clip.keyframes.some((k) => k.property === 'posX') ? clip.posX : undefined}
+                onAddKf={() => handleAddKeyframe('posX')}
+              />
+              <SliderRow
+                label="位置Y"
+                min={-1}
+                max={1}
+                step={0.01}
+                value={clip.posY ?? 0}
+                unitScale={100}
+                unit="%"
+                onChange={(v) => update({ posY: v })}
+                defaultValue={0}
+                kfValue={clip.keyframes.some((k) => k.property === 'posY') ? clip.posY : undefined}
+                onAddKf={() => handleAddKeyframe('posY')}
+              />
+              <SliderRow
+                label="缩放"
+                min={0.1}
+                max={3}
+                step={0.01}
+                value={clip.scale ?? 1}
+                unitScale={100}
+                unit="%"
+                onChange={(v) => update({ scale: v })}
+                defaultValue={1}
+                kfValue={clip.keyframes.some((k) => k.property === 'scale') ? clip.scale : undefined}
+                onAddKf={() => handleAddKeyframe('scale')}
+              />
+              <SliderRow
+                label="旋转"
+                min={-180}
+                max={180}
+                step={1}
+                value={clip.rotation ?? 0}
+                unit="°"
+                onChange={(v) => update({ rotation: v })}
+                defaultValue={0}
+                kfValue={clip.keyframes.some((k) => k.property === 'rotation') ? clip.rotation : undefined}
+                onAddKf={() => handleAddKeyframe('rotation')}
+              />
+              <SliderRow
+                label="不透明度"
+                min={0}
+                max={1}
+                step={0.01}
+                value={clip.opacity}
+                unitScale={100}
+                unit="%"
+                onChange={(v) => update({ opacity: v })}
+                defaultValue={1}
+                kfValue={clip.keyframes.some((k) => k.property === 'opacity') ? clip.opacity : undefined}
+                onAddKf={() => handleAddKeyframe('opacity')}
+              />
+              <div className="clip-properties-panel__toggle-row">
+                <button
+                  className={`clip-properties-panel__toggle-btn${clip.flipH ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                  onClick={handleFlipH}
+                >
+                  水平翻转
+                </button>
+                <button
+                  className={`clip-properties-panel__toggle-btn${clip.flipV ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                  onClick={handleFlipV}
+                >
+                  垂直翻转
+                </button>
+              </div>
+            </div>
+          )}
 
-      {/* Opacity */}
-      <div className="clip-properties-panel__section">
-        <div className="clip-properties-panel__section-title">Opacity</div>
-        <div className="clip-properties-panel__row">
-          <span className="clip-properties-panel__label">Level</span>
-          <input
-            type="range"
-            className="clip-properties-panel__slider"
-            min={0}
-            max={1}
-            step={0.01}
-            value={clip.opacity}
-            onChange={handleOpacityChange}
-          />
-          <span className="clip-properties-panel__value">{Math.round(clip.opacity * 100)}%</span>
-        </div>
-      </div>
+          {!isAudio && (
+            <div className="clip-properties-panel__section">
+              <div className="clip-properties-panel__section-title">关键帧</div>
+              <div className="clip-properties-panel__kf-list">
+                {visibleKeyframes.length === 0 && (
+                  <div className="clip-properties-panel__kf-item">
+                    <span>暂无关键帧</span>
+                  </div>
+                )}
+                {visibleKeyframes.map(({ kf, index }) => (
+                  <div key={index} className="clip-properties-panel__kf-item">
+                    <span>{kf.time.toFixed(2)}s</span>
+                    <span>{KF_LABELS[kf.property] ?? kf.property}</span>
+                    <span>{kf.property === 'rotation' ? `${kf.value.toFixed(0)}°` : kf.property === 'volume' ? formatDb(kf.value) : `${Math.round(kf.value * 100)}%`}</span>
+                    <button
+                      className="clip-properties-panel__kf-remove"
+                      onClick={() => onRemoveKeyframe(clip.id, index)}
+                      title="删除关键帧"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                className="clip-properties-panel__add-kf"
+                onClick={() => handleAddKeyframe('opacity')}
+              >
+                + 添加不透明度关键帧
+              </button>
+            </div>
+          )}
+        </>
+      )}
 
-      {/* Volume (audio only) */}
-      {isAudio && (
-        <div className="clip-properties-panel__section">
-          <div className="clip-properties-panel__section-title">Volume</div>
-          <div className="clip-properties-panel__row">
-            <span className="clip-properties-panel__label">Level</span>
-            <input
-              type="range"
-              className="clip-properties-panel__slider"
+      {/* ============ 动画页 ============ */}
+      {show === 'animation' && !isAudio && (
+        <>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">入场动画</div>
+            <div className="clip-properties-panel__anim-grid">
+              <button
+                className={`clip-properties-panel__anim-btn${!clip.animIn ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                onClick={() => update({ animIn: undefined })}
+              >
+                无
+              </button>
+              {ANIM_IN_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  className={`clip-properties-panel__anim-btn${clip.animIn === preset.id ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                  onClick={() => update({ animIn: preset.id })}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">出场动画</div>
+            <div className="clip-properties-panel__anim-grid">
+              <button
+                className={`clip-properties-panel__anim-btn${!clip.animOut ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                onClick={() => update({ animOut: undefined })}
+              >
+                无
+              </button>
+              {ANIM_OUT_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  className={`clip-properties-panel__anim-btn${clip.animOut === preset.id ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                  onClick={() => update({ animOut: preset.id })}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">动画时长</div>
+            <SliderRow
+              label="时长"
+              min={0.1}
+              max={Math.max(0.5, Math.min(5, clipEffectiveDuration(clip) / 2))}
+              step={0.1}
+              value={clip.animDuration ?? DEFAULT_ANIM_DURATION}
+              decimals={1}
+              unit="s"
+              onChange={(v) => update({ animDuration: v })}
+              defaultValue={DEFAULT_ANIM_DURATION}
+            />
+          </div>
+        </>
+      )}
+
+      {/* ============ 音频页 ============ */}
+      {show === 'audio' && !isImage && (
+        <>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">声音</div>
+            <SliderRow
+              label="音量"
               min={0}
               max={4}
               step={0.01}
               value={clip.volume}
-              onChange={handleVolumeChange}
+              unitScale={100}
+              unit="%"
+              onChange={(v) => update({ volume: v })}
+              defaultValue={1}
+              kfValue={clip.keyframes.some((k) => k.property === 'volume') ? clip.volume : undefined}
+              onAddKf={() => handleAddKeyframe('volume')}
             />
-            <span className="clip-properties-panel__value">{clip.volume <= 0 ? '-\u221EdB' : `${clip.volume >= 1 ? '+' : ''}${(20 * Math.log10(clip.volume)).toFixed(1)}dB`}</span>
+            {onSetFade && (
+              <>
+                <SliderRow
+                  label="淡入"
+                  min={0}
+                  max={Math.max(0.1, clipEffectiveDuration(clip))}
+                  step={0.1}
+                  value={clip.fadeIn ?? 0}
+                  decimals={1}
+                  unit="s"
+                  onChange={(v) => handleFade('in', v)}
+                  defaultValue={0}
+                />
+                <SliderRow
+                  label="淡出"
+                  min={0}
+                  max={Math.max(0.1, clipEffectiveDuration(clip))}
+                  step={0.1}
+                  value={clip.fadeOut ?? 0}
+                  decimals={1}
+                  unit="s"
+                  onChange={(v) => handleFade('out', v)}
+                  defaultValue={0}
+                />
+              </>
+            )}
+            <SliderRow
+              label="音调"
+              min={0.5}
+              max={2}
+              step={0.05}
+              value={clip.pitch ?? 1}
+              decimals={2}
+              unit="x"
+              onChange={(v) => update({ pitch: v })}
+              defaultValue={1}
+            />
           </div>
+
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">语音分离</div>
+            <div className="clip-properties-panel__toggle-row">
+              <button
+                className={`clip-properties-panel__toggle-btn${!clip.voiceMode ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ voiceMode: undefined })}
+              >
+                无
+              </button>
+              <button
+                className={`clip-properties-panel__toggle-btn${clip.voiceMode === 'keepAmbient' ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ voiceMode: 'keepAmbient' })}
+                title="保留环境声（滤波近似，剪映为 AI 分离）"
+              >
+                保留环境音
+              </button>
+              <button
+                className={`clip-properties-panel__toggle-btn${clip.voiceMode === 'isolateVoice' ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ voiceMode: 'isolateVoice' })}
+                title="仅保留人声（滤波近似，剪映为 AI 分离）"
+              >
+                仅保留人声
+              </button>
+            </div>
+          </div>
+
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">音效</div>
+            <div className="clip-properties-panel__anim-grid">
+              <button
+                className={`clip-properties-panel__anim-btn${!clip.soundEffect ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                onClick={() => update({ soundEffect: undefined })}
+              >
+                无
+              </button>
+              {SOUND_EFFECT_PRESETS.map((fx) => (
+                <button
+                  key={fx.id}
+                  className={`clip-properties-panel__anim-btn${clip.soundEffect === fx.id ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                  onClick={() => update({ soundEffect: clip.soundEffect === fx.id ? undefined : fx.id })}
+                >
+                  {fx.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">关键帧</div>
+            <div className="clip-properties-panel__kf-list">
+              {visibleKeyframes.length === 0 && (
+                <div className="clip-properties-panel__kf-item">
+                  <span>暂无关键帧</span>
+                </div>
+              )}
+              {visibleKeyframes.map(({ kf, index }) => (
+                <div key={index} className="clip-properties-panel__kf-item">
+                  <span>{kf.time.toFixed(2)}s</span>
+                  <span>{KF_LABELS[kf.property] ?? kf.property}</span>
+                  <span>{formatDb(kf.value)}</span>
+                  <button
+                    className="clip-properties-panel__kf-remove"
+                    onClick={() => onRemoveKeyframe(clip.id, index)}
+                    title="删除关键帧"
+                  >
+                    &times;
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              className="clip-properties-panel__add-kf"
+              onClick={() => handleAddKeyframe('volume')}
+            >
+              + 添加音量关键帧
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* ============ 调色页 ============ */}
+      {show === 'color' && !isAudio && (
+        <div className="clip-properties-panel__section">
+          <div className="clip-properties-panel__section-title">调色</div>
+          <SliderRow
+            label="亮度"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={clip.brightness ?? 0}
+            unitScale={100}
+            onChange={(v) => update({ brightness: v })}
+            defaultValue={0}
+          />
+          <SliderRow
+            label="对比度"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={clip.contrast ?? 0}
+            unitScale={100}
+            onChange={(v) => update({ contrast: v })}
+            defaultValue={0}
+          />
+          <SliderRow
+            label="饱和度"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={clip.saturate ?? 0}
+            unitScale={100}
+            onChange={(v) => update({ saturate: v })}
+            defaultValue={0}
+          />
+          <SliderRow
+            label="色温"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={clip.temperature ?? 0}
+            unitScale={100}
+            onChange={(v) => update({ temperature: v })}
+            defaultValue={0}
+          />
+          <button
+            className="clip-properties-panel__add-kf"
+            onClick={() => update({ brightness: 0, contrast: 0, saturate: 0, temperature: 0 })}
+          >
+            重置调色
+          </button>
         </div>
       )}
 
-      {/* Keyframes */}
-      <div className="clip-properties-panel__section">
-        <div className="clip-properties-panel__section-title">Keyframes</div>
-        <div className="clip-properties-panel__kf-list">
-          {clip.keyframes.map((kf, i) => (
-            <div key={i} className="clip-properties-panel__kf-item">
-              <span>{kf.time.toFixed(2)}s</span>
-              <span>{kf.property}</span>
-              <span>{kf.property === 'opacity' ? `${Math.round(kf.value * 100)}%` : kf.value.toFixed(2)}</span>
+      {/* ============ 画面页附加：混合模式 + 蒙版（剪映"画面→混合模式/抠像蒙版"） ============ */}
+      {show === 'picture' && !isAudio && (
+        <>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">混合模式</div>
+            <div className="clip-properties-panel__anim-grid">
               <button
-                className="clip-properties-panel__kf-remove"
-                onClick={() => onRemoveKeyframe(clip.id, i)}
+                className={`clip-properties-panel__anim-btn${!clip.mixMode ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                onClick={() => update({ mixMode: undefined })}
               >
-                &times;
+                正常
+              </button>
+              {MIX_MODES.map((mode) => (
+                <button
+                  key={mode}
+                  className={`clip-properties-panel__anim-btn${clip.mixMode === mode ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                  onClick={() => update({ mixMode: mode })}
+                >
+                  {MIX_MODE_LABELS[mode]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">蒙版</div>
+            <div className="clip-properties-panel__anim-grid">
+              <button
+                className={`clip-properties-panel__anim-btn${!clip.maskType ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                onClick={() => update({ maskType: undefined })}
+              >
+                无
+              </button>
+              {MASK_TYPES.map((m) => (
+                <button
+                  key={m}
+                  className={`clip-properties-panel__anim-btn${clip.maskType === m ? ' clip-properties-panel__anim-btn--active' : ''}`}
+                  onClick={() => update({ maskType: m })}
+                >
+                  {MASK_TYPE_LABELS[m]}
+                </button>
+              ))}
+            </div>
+            {clip.maskType && (
+              <>
+                <SliderRow
+                  label="内缩/羽化"
+                  min={0}
+                  max={50}
+                  step={1}
+                  value={clip.maskFeather ?? 0}
+                  decimals={0}
+                  unit="%"
+                  onChange={(v) => update({ maskFeather: v })}
+                  defaultValue={0}
+                />
+                <label className="clip-properties-panel__check">
+                  <input
+                    type="checkbox"
+                    checked={clip.maskInvert ?? false}
+                    onChange={(e) => update({ maskInvert: e.target.checked || undefined })}
+                  />
+                  反选
+                </label>
+              </>
+            )}
+          </div>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">抠像</div>
+            <div className="clip-properties-panel__toggle-row">
+              <button
+                className={`clip-properties-panel__toggle-btn${!clip.cutoutMode ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ cutoutMode: undefined })}
+              >
+                无
+              </button>
+              <button
+                className={`clip-properties-panel__toggle-btn${clip.cutoutMode === 'auto' ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ cutoutMode: clip.cutoutMode === 'auto' ? undefined : 'auto' })}
+                title="智能抠像（导出走 AI 分割，预览为增强近似）"
+              >
+                智能抠像
+              </button>
+              <button
+                className={`clip-properties-panel__toggle-btn${clip.cutoutMode === 'bg' ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ cutoutMode: clip.cutoutMode === 'bg' ? undefined : 'bg' })}
+                title="色度抠像（抠掉下方选择的背景色）"
+              >
+                色度抠像
               </button>
             </div>
-          ))}
-        </div>
-        <button
-          className="clip-properties-panel__add-kf"
-          onClick={() => handleAddKeyframe('opacity')}
-        >
-          + Add Opacity Keyframe
-        </button>
-        {isAudio && (
-          <button
-            className="clip-properties-panel__add-kf"
-            onClick={() => handleAddKeyframe('volume')}
-          >
-            + Add Volume Keyframe
-          </button>
-        )}
-      </div>
+            {clip.cutoutMode === 'bg' && (
+              <label className="clip-properties-panel__check">
+                背景色
+                <input
+                  type="color"
+                  value={clip.cutoutBgColor ?? '#00ff00'}
+                  onChange={(e) => update({ cutoutBgColor: e.target.value })}
+                />
+              </label>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

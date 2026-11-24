@@ -10,7 +10,7 @@ describe('Assistant image transport', () => {
     const staged = await stageAssistantImages([image]);
     const file = staged.refs[0].mediaPath;
     expect((await readFile(file)).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect((await stat(file)).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
     await staged.cleanup();
     await expect(stat(file)).rejects.toThrow();
   });

@@ -1,4 +1,4 @@
-import type { Timeline, Track, Clip, TrackKind, Keyframe, Transition } from '@/types/timeline';
+import type { Timeline, Track, Clip, TrackKind, Keyframe, Transition, TransitionType } from '@/types/timeline';
 import { clipEffectiveDuration, clipEndTime, TRACK_COLORS, DEFAULT_VIDEO_COLOR, DEFAULT_AUDIO_COLOR } from '@/types/timeline';
 import { generateId } from '@/lib/utils/ids';
 import type { Asset } from '@/types/project';
@@ -906,12 +906,24 @@ export function interpolateProperty(
   clip: Clip,
   property: 'opacity' | 'volume',
   clipTime: number,
+): number;
+export function interpolateProperty(
+  clip: Clip,
+  property: 'posX' | 'posY' | 'scale' | 'rotation',
+  clipTime: number,
+  base: number,
+): number;
+export function interpolateProperty(
+  clip: Clip,
+  property: Keyframe['property'],
+  clipTime: number,
+  base?: number,
 ): number {
   const kfs = clip.keyframes
     .filter((k) => k.property === property)
     .sort((a, b) => a.time - b.time);
 
-  if (kfs.length === 0) return clip[property];
+  if (kfs.length === 0) return base ?? ((clip as unknown as Record<string, number>)[property] ?? 0);
   if (kfs.length === 1) return kfs[0].value;
   if (clipTime <= kfs[0].time) return kfs[0].value;
   if (clipTime >= kfs[kfs.length - 1].time) return kfs[kfs.length - 1].value;
@@ -1027,10 +1039,260 @@ export function addTransition(timeline: Timeline, transition: Transition): Timel
 }
 
 export function removeTransition(timeline: Timeline, transitionId: string): Timeline {
-  return {
+  const target = (timeline.transitions ?? []).find((t) => t.id === transitionId);
+  if (!target) return timeline;
+  // 旧式单边淡化（fadeToBlack/fadeFromBlack）不占重叠区，直接删除即可
+  const legacyFade = target.type === 'fadeToBlack' || target.type === 'fadeFromBlack';
+  const clipB = target.clipBId ? timeline.clips.find((c) => c.id === target.clipBId) : undefined;
+  const clipA = target.clipAId ? timeline.clips.find((c) => c.id === target.clipAId) : undefined;
+  let clips = timeline.clips;
+  // 剪映真模型：转场不移动片段 → 删除也不移动任何片段。
+  // 但旧版"涟漪存档"里 B（及其后内容）被左移过（clipEnd(A) 明显越过 B 起点），
+  // 这种才需要整体右移回原位，否则老项目删转场会留永久重叠。
+  const legacyRippled =
+    !legacyFade && clipA && clipB && clipEndTime(clipA) - clipB.startTime > 0.001;
+  if (legacyRippled && clipB && target.duration > 0) {
+    const junction = clipB.startTime;
+    clips = clips.map((c) =>
+      c.startTime >= junction - 0.001 ? { ...c, startTime: c.startTime + target.duration } : c,
+    );
+    const movedB = clips.find((c) => c.id === clipB.id)!;
+    const linked = new Set(getLinkedIds(movedB));
+    const audioTrackIds = new Set(timeline.tracks.filter((t) => t.kind === 'audio').map((t) => t.id));
+    clips = clips.map((c) =>
+      linked.has(c.id) && audioTrackIds.has(c.trackId) && Math.abs(c.startTime - movedB.startTime) > 0.01
+        ? { ...c, startTime: movedB.startTime }
+        : c,
+    );
+  }
+  return withDuration({
     ...timeline,
+    clips,
     transitions: (timeline.transitions ?? []).filter((t) => t.id !== transitionId),
+  });
+}
+
+/**
+ * 涟漪前置处理：把跨越 splitTime 的片段（典型场景=铺满全片的 BGM/长音频）
+ * 在该点切成两半，这样"交界之后的内容整体移动"不会漏掉后半段音频
+ * （否则后半段音频留在原地 = 音画永久错位）。
+ */
+function splitStraddlersAt(timeline: Timeline, splitTime: number): Timeline {
+  const straddlers = timeline.clips.filter((c) => {
+    const end = c.startTime + clipEffectiveDuration(c);
+    return c.startTime < splitTime - 0.001 && end > splitTime + 0.001;
+  });
+  if (straddlers.length === 0) return timeline;
+  let clips = timeline.clips;
+  for (const clip of straddlers) {
+    const rel = splitTime - clip.startTime;
+    const sourceOffset = rel * clip.speed;
+    const first: Clip = {
+      ...clip,
+      trimEnd: clip.trimEnd + (clip.duration - clip.trimStart - clip.trimEnd - sourceOffset),
+      keyframes: clip.keyframes.filter((kf) => kf.time < sourceOffset),
+    };
+    const second: Clip = {
+      ...clip,
+      id: generateId(),
+      startTime: splitTime,
+      trimStart: clip.trimStart + sourceOffset,
+      keyframes: clip.keyframes
+        .filter((kf) => kf.time >= sourceOffset)
+        .map((kf) => ({ ...kf, time: kf.time - sourceOffset })),
+    };
+    clips = clips.flatMap((c) => (c.id === clip.id ? [first, second] : [c]));
+  }
+  return { ...timeline, clips };
+}
+
+/**
+ * 剪映式"添加转场"入口：在同轨道紧邻（间隙 ≤0.01s）的两个视频片段之间加溶解。
+ * 剪映语义：**不要求两侧有裁剩的手柄素材，也不移动任何片段** —— 转场窗口
+ * 骑在交界上，吃掉 A 的尾部与 B 的头部的"可见时间"做效果渲染。
+ * 时长上限 = min(双方可见时长) / 2（剪映官方规则）。不移动任何片段、总时长不变。
+ * 成功返回 { timeline, transitionId }；条件不满足返回 null（不改动时间线）。
+ */
+export function applyDissolveBetween(
+  timeline: Timeline,
+  clipAId: string,
+  clipBId: string,
+  duration = 0.5,
+  id: string,
+  type: TransitionType = 'dissolve',
+): { timeline: Timeline; transitionId: string } | null {
+  const clipA = timeline.clips.find((c) => c.id === clipAId);
+  const clipB = timeline.clips.find((c) => c.id === clipBId);
+  if (!clipA || !clipB || clipA.trackId !== clipB.trackId) return null;
+  // 剪映语义：转场只能加在紧邻的两个片段之间（有间隙或已重叠都不行）
+  if (Math.abs(clipEndTime(clipA) - clipB.startTime) > 0.01) return null;
+  // 同一对片段之间不能有两个转场
+  if ((timeline.transitions ?? []).some((t) => t.clipAId === clipAId && t.clipBId === clipBId)) return null;
+
+  const visA = clipEffectiveDuration(clipA);
+  const visB = clipEffectiveDuration(clipB);
+  // 剪映官方规则：转场最长 = 相邻两片段中较短者显示时长的一半
+  const maxDur = Math.min(visA, visB) / 2;
+  const dur = Math.min(Math.max(0.1, duration), maxDur);
+  if (dur <= 0) return null;
+
+  // 剪映真模型（pycapcut 实证）：添加转场不移动任何片段、总时长不变。
+  // 转场是"骑在交界上"的窗口 [J-dur/2, J+dur/2]，吃 A 尾 / B 头做效果渲染。
+  return {
+    timeline: {
+      ...timeline,
+      transitions: [
+        ...(timeline.transitions ?? []),
+        { id, type, duration: dur, clipAId, clipBId },
+      ],
+    },
+    transitionId: id,
   };
+}
+
+/**
+ * 解析"转场焦点交界"（剪映式）：
+ * - 先剔除联动音频（点选视频会连带选中它的音频，那只是"一个片段"）
+ * - 选中 2 个画面片段：二者构成交界（要求同轨、紧邻）
+ * - 选中 1 个片段：剪映"添加到轨道"规则 —— 播放头在片段前半段=片段头部交界，
+ *   后半段=片段尾部交界；该侧无紧邻片段时回退另一侧
+ * - 无选区：所有视频轨上离播放头最近的紧邻交界
+ * 返回 null 表示没有可用交界（不执行操作）。
+ */
+export function resolveTransitionJunction(
+  timeline: Timeline,
+  selectedClipIds: Set<string>,
+  currentTime: number,
+): { clipAId: string; clipBId: string } | null {
+  const byStart = (a: Clip, b: Clip) => a.startTime - b.startTime;
+  const audioTrackIds = new Set(timeline.tracks.filter((t) => t.kind === 'audio').map((t) => t.id));
+
+  // 联动音频剔除：点选视频=选中{视频+联动音频}，转场焦点应是那个视频
+  const pickedAll = timeline.clips.filter((c) => selectedClipIds.has(c.id));
+  const pickedVisual = pickedAll.filter((c) => !audioTrackIds.has(c.trackId));
+  const picked = pickedVisual.length > 0 ? pickedVisual.sort(byStart) : pickedAll.sort(byStart);
+
+  if (picked.length === 2) {
+    if (picked[0].trackId === picked[1].trackId
+      && Math.abs(clipEndTime(picked[0]) - picked[1].startTime) <= 0.01) {
+      return { clipAId: picked[0].id, clipBId: picked[1].id };
+    }
+    return null;
+  }
+  if (picked.length === 1) {
+    const clip = picked[0];
+    const same = timeline.clips.filter((c) => c.trackId === clip.trackId).sort(byStart);
+    const idx = same.findIndex((c) => c.id === clip.id);
+    const adjacent = (a: Clip | undefined, b: Clip | undefined): boolean =>
+      !!a && !!b && Math.abs(clipEndTime(a) - b.startTime) <= 0.01;
+    const prev = idx > 0 ? same[idx - 1] : undefined;
+    const next = idx >= 0 && idx < same.length - 1 ? same[idx + 1] : undefined;
+    // 剪映规则：播放头在片段前半=头部交界（prev,clip）；后半=尾部交界（clip,next）
+    const effDur = clipEffectiveDuration(clip);
+    const rel = Math.max(0, Math.min(effDur, currentTime - clip.startTime));
+    const preferNext = rel >= effDur / 2;
+    if (preferNext && adjacent(clip, next)) return { clipAId: clip.id, clipBId: next!.id };
+    if (!preferNext && adjacent(prev, clip)) return { clipAId: prev!.id, clipBId: clip.id };
+    if (adjacent(clip, next)) return { clipAId: clip.id, clipBId: next!.id };
+    if (adjacent(prev, clip)) return { clipAId: prev!.id, clipBId: clip.id };
+    return null;
+  }
+  // 无选区：所有视频轨的紧邻交界中离播放头最近的一对
+  let best: { a: Clip; b: Clip } | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const track of timeline.tracks.filter((t) => t.kind === 'video')) {
+    const same = timeline.clips.filter((c) => c.trackId === track.id).sort(byStart);
+    for (let i = 0; i < same.length - 1; i++) {
+      if (Math.abs(clipEndTime(same[i]) - same[i + 1].startTime) > 0.01) continue;
+      const mid = (clipEndTime(same[i]) + same[i + 1].startTime) / 2;
+      const dist = Math.abs(mid - currentTime);
+      if (dist < bestDist) { bestDist = dist; best = { a: same[i], b: same[i + 1] }; }
+    }
+  }
+  return best ? { clipAId: best.a.id, clipBId: best.b.id } : null;
+}
+
+/** 修改转场时长：新模型只改属性（片段不动，上限=较短可见时长一半）；
+ * 旧"涟漪存档"保持旧语义（时长变化=交界后内容整体移动）。
+ */
+export function setTransitionDuration(
+  timeline: Timeline,
+  transitionId: string,
+  newDuration: number,
+): Timeline {
+  const target = (timeline.transitions ?? []).find((t) => t.id === transitionId);
+  if (!target || !target.clipBId) return updateTransition(timeline, transitionId, { duration: Math.max(0.1, newDuration) });
+  const clipB = timeline.clips.find((c) => c.id === target.clipBId);
+  const clipA = timeline.clips.find((c) => c.id === target.clipAId);
+  if (!clipB || !clipA) return timeline;
+  const legacyRippled = clipEndTime(clipA) - clipB.startTime > 0.001;
+  if (legacyRippled) {
+    // 旧"涟漪存档"：保持旧的时长=移动 B 语义，改动最小
+    const delta = newDuration - target.duration;
+    const junction = clipB.startTime;
+    const base = Math.abs(delta) <= 0.0005 ? timeline : splitStraddlersAt(timeline, junction);
+    const moved = Math.abs(delta) <= 0.0005 ? base.clips : base.clips.map((c) =>
+      c.startTime >= junction - 0.001 ? { ...c, startTime: Math.max(0, c.startTime - delta) } : c,
+    );
+    return withDuration({
+      ...base,
+      clips: moved,
+      transitions: (timeline.transitions ?? []).map((t) =>
+        t.id === transitionId ? { ...t, duration: newDuration } : t,
+      ),
+    });
+  }
+  // 剪映真模型：改时长不移动任何片段，只按"较短片段可见时长一半"封顶
+  const maxDur = Math.min(clipEffectiveDuration(clipA), clipEffectiveDuration(clipB)) / 2;
+  const dur = Math.max(0.1, Math.min(newDuration, maxDur));
+  return updateTransition(timeline, transitionId, { duration: dur });
+}
+
+/** 修改转场效果类型（时长与布局不变，只换效果）。 */
+export function setTransitionType(
+  timeline: Timeline,
+  transitionId: string,
+  type: TransitionType,
+): Timeline {
+  return updateTransition(timeline, transitionId, { type });
+}
+
+/**
+ * 「应用到全部」：把源转场的 type+duration 复制到其他所有"干净"的相邻视频交界
+ * （同轨道、紧邻、无现有转场），逐处套用同款同长转场。
+ * 时长按每处两侧可见时长的 40% 再钳制一次。
+ */
+export function applyTransitionToAll(
+  timeline: Timeline,
+  sourceTransitionId: string,
+  makeId: () => string,
+): Timeline {
+  const src = (timeline.transitions ?? []).find((t) => t.id === sourceTransitionId);
+  if (!src || !src.clipBId) return timeline;
+  let current = timeline;
+  for (;;) {
+    const tl: Timeline = current;
+    const busy = new Set<string>();
+    for (const t of (tl.transitions ?? [])) {
+      if (t.clipBId) busy.add(`${t.clipAId}:${t.clipBId}`);
+    }
+    let next: { a: string; b: string } | null = null;
+    outer: for (const track of tl.tracks.filter((t) => t.kind === 'video')) {
+      const same = tl.clips.filter((c) => c.trackId === track.id).sort((x, y) => x.startTime - y.startTime);
+      for (let i = 0; i < same.length - 1; i++) {
+        const a = same[i];
+        const b = same[i + 1];
+        if (Math.abs(clipEndTime(a) - b.startTime) > 0.01) continue;
+        if (busy.has(`${a.id}:${b.id}`)) continue;
+        next = { a: a.id, b: b.id };
+        break outer;
+      }
+    }
+    if (!next) return current;
+    const res = applyDissolveBetween(current, next.a, next.b, src.duration, makeId(), src.type);
+    if (!res) return current;
+    current = res.timeline;
+  }
 }
 
 export function updateTransition(
@@ -1207,13 +1469,15 @@ export function createSyncedTimeline(
 export function updateClipProperties(
   timeline: Timeline,
   clipId: string,
-  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV'>>,
+  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'mixMode' | 'maskType' | 'maskFeather' | 'maskInvert' | 'speedMode' | 'voiceMode' | 'cutoutMode' | 'cutoutBgColor' | 'soundEffect' | 'pitch'>>,
 ): Timeline {
   const clip = timeline.clips.find((c) => c.id === clipId);
   const linkedIds = new Set(getLinkedIds(clip));
-  // Only propagate speed to linked clips (not visual props like opacity/flip)
-  const linkedUpdates: Partial<Pick<Clip, 'speed'>> = {};
+  // Speed 和 volume 传播给联动片段（剪映语义：在视频片段上调音量=调它的声音）；
+  // 视觉属性（opacity/flip）不传播。
+  const linkedUpdates: Partial<Pick<Clip, 'speed' | 'volume'>> = {};
   if (updates.speed !== undefined) linkedUpdates.speed = updates.speed;
+  if (updates.volume !== undefined) linkedUpdates.volume = updates.volume;
 
   return withDuration({
     ...timeline,
@@ -1223,11 +1487,29 @@ export function updateClipProperties(
         merged.speed = Math.max(0.25, Math.min(4, merged.speed));
         merged.opacity = Math.max(0, Math.min(1, merged.opacity));
         merged.volume = Math.max(0, Math.min(4, merged.volume));
+        if (merged.posX !== undefined) merged.posX = Math.max(-1, Math.min(1, merged.posX));
+        if (merged.posY !== undefined) merged.posY = Math.max(-1, Math.min(1, merged.posY));
+        if (merged.scale !== undefined) merged.scale = Math.max(0.1, Math.min(10, merged.scale));
+        if (merged.rotation !== undefined) merged.rotation = ((merged.rotation + 180) % 360 + 360) % 360 - 180;
+        if (merged.animDuration !== undefined) merged.animDuration = Math.max(0.1, Math.min(5, merged.animDuration));
+        for (const k of ['brightness', 'contrast', 'saturate', 'temperature'] as const) {
+          if (merged[k] !== undefined) merged[k] = Math.max(-1, Math.min(1, merged[k]!));
+        }
+        if (merged.maskFeather !== undefined) merged.maskFeather = Math.max(0, Math.min(50, merged.maskFeather));
+        if (merged.pitch !== undefined) merged.pitch = Math.max(0.5, Math.min(2, merged.pitch));
+        if (!merged.soundEffect) delete merged.soundEffect;
+        if (!merged.voiceMode || merged.voiceMode === 'none') delete merged.voiceMode;
+        if (!merged.cutoutMode || merged.cutoutMode === 'none') delete merged.cutoutBgColor;
+        if (!merged.animIn) delete merged.animIn;
+        if (!merged.animOut) delete merged.animOut;
+        if (!merged.mixMode) delete merged.mixMode;
+        if (!merged.maskType) { delete merged.maskFeather; delete merged.maskInvert; }
         return merged;
       }
       if (linkedIds.has(c.id) && Object.keys(linkedUpdates).length > 0) {
         const merged = { ...c, ...linkedUpdates };
         merged.speed = Math.max(0.25, Math.min(4, merged.speed));
+        merged.volume = Math.max(0, Math.min(4, merged.volume));
         return merged;
       }
       return c;

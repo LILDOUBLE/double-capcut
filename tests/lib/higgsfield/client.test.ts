@@ -1,3 +1,5 @@
+// @vitest-environment node
+import nodePath from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildCreateArgs,
@@ -586,7 +588,7 @@ describe('pickHiggsfieldBinaries', () => {
 
   it('does not treat HuggingFace Hub `hf` as the Higgsfield CLI', () => {
     const candidates = higgsfieldBinaryCandidates('/Users/me');
-    expect(candidates).toContain('/Users/me/.npm-global/bin/higgsfield');
+    expect(candidates).toContain(nodePath.join('/Users/me', '.npm-global/bin/higgsfield'));
     expect(candidates).toContain('higgs');
     expect(candidates.some((bin) => bin === 'hf' || /(^|\/)hf$/.test(bin))).toBe(false);
   });

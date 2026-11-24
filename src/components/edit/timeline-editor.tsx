@@ -79,6 +79,12 @@ interface TimelineEditorProps {
   onSnapToggle?: () => void;
   draggingAsset?: Asset | null;
   onZoomChange?: (pps: number) => void;
+  /** 工具栏「转场」按钮：打开左栏转场面板（剪映行为） */
+  onOpenTransitionPanel?: () => void;
+  /** 当前选中的转场角标 id（面板联动高亮） */
+  selectedTransitionId?: string | null;
+  /** 点击轨道上的转场角标 */
+  onSelectTransition?: (transitionId: string | null) => void;
 }
 
 export function TimelineEditor({
@@ -104,6 +110,9 @@ export function TimelineEditor({
   onSnapToggle,
   draggingAsset,
   onZoomChange,
+  onOpenTransitionPanel,
+  selectedTransitionId,
+  onSelectTransition,
 }: TimelineEditorProps) {
   const { state, dispatch, projectId } = useWorkspace();
   const timeline = getActiveTimeline(state);
@@ -979,8 +988,17 @@ export function TimelineEditor({
     [setTimeline],
   );
 
+  // ---- 轻量提示条（工具栏操作反馈复用） ----
+  const [subNotice, setSubNotice] = useState<string | null>(null);
+  const subNoticeTimerRef = useRef<number | null>(null);
+  const flashSubNotice = useCallback((msg: string) => {
+    setSubNotice(msg);
+    if (subNoticeTimerRef.current) window.clearTimeout(subNoticeTimerRef.current);
+    subNoticeTimerRef.current = window.setTimeout(() => setSubNotice(null), 3500);
+  }, []);
+
   const handleUpdateClipProps = useCallback(
-    (clipId: string, updates: Partial<Pick<TimelineClip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV'>>) => {
+    (clipId: string, updates: Partial<Pick<TimelineClip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate'>>) => {
       setTimeline(updateClipProperties(timelineRef.current, clipId, updates));
     },
     [setTimeline],
@@ -1246,13 +1264,6 @@ export function TimelineEditor({
   // ---- 字幕轨（剪映式"智能字幕"：读取素材转录分段一键生成） ----
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
-  const [subNotice, setSubNotice] = useState<string | null>(null);
-  const subNoticeTimerRef = useRef<number | null>(null);
-  const flashSubNotice = useCallback((msg: string) => {
-    setSubNotice(msg);
-    if (subNoticeTimerRef.current) window.clearTimeout(subNoticeTimerRef.current);
-    subNoticeTimerRef.current = window.setTimeout(() => setSubNotice(null), 3500);
-  }, []);
 
   const handleSmartSubs = useCallback(() => {
     const tl = timelineRef.current;
@@ -3330,6 +3341,8 @@ export function TimelineEditor({
         trackForwardHighlightIds={trackForwardHighlightSet}
         transitions={trackTransitions}
         allClips={timeline.clips}
+        selectedTransitionId={selectedTransitionId ?? null}
+        onSelectTransition={onSelectTransition}
         onRemoveTransition={handleRemoveTransition}
         onUpdateClip={handleUpdateClipProps}
         onSetFade={handleSetFade}
@@ -3655,6 +3668,7 @@ export function TimelineEditor({
         onPaste={handleClipPaste}
         onFreeze={handleToolbarFreeze}
         onSmartSubs={handleSmartSubs}
+        onAddTransition={() => onOpenTransitionPanel?.()}
       />
       {freezeBusy && <div className="timeline-editor__freeze-busy">正在生成冻结帧…</div>}
       {/* Ruler row — sticky, shared across both sections */}

@@ -561,8 +561,10 @@ export function crossCorrelatePcm(
   target: Float32Array,
   sampleRate: number,
 ): CorrelationResult {
-  const coarseStep = Math.floor(sampleRate * 0.25); // 0.25s coarse scan
-  const fineStep = Math.floor(sampleRate * 0.01);   // 10ms fine refinement
+  // Math.max(1,…) 防死循环：采样率极低时 floor 会得到 0，步长为 0 的
+  // for 循环永不终止（audio-sync worker 会永久挂起）。
+  const coarseStep = Math.max(1, Math.floor(sampleRate * 0.25)); // 0.25s coarse scan
+  const fineStep = Math.max(1, Math.floor(sampleRate * 0.01));   // 10ms fine refinement
 
   // Use the SHORTER file for anchors, search the LONGER file
   // This ensures we find overlap even if audio only covers part of video

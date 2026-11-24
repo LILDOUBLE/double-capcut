@@ -45,8 +45,10 @@ interface TrackRowProps {
   trackForwardHighlightIds?: Set<string>;
   transitions?: Transition[];
   allClips?: Clip[];
+  selectedTransitionId?: string | null;
+  onSelectTransition?: (transitionId: string | null) => void;
   onRemoveTransition?: (transitionId: string) => void;
-  onUpdateClip?: (clipId: string, updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV'>>) => void;
+  onUpdateClip?: (clipId: string, updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate'>>) => void;
   onSetFade?: (clipId: string, side: 'in' | 'out', seconds: number) => void;
   onAddKeyframe?: (clipId: string, property: 'opacity' | 'volume', time: number, value: number) => void;
   onMoveKeyframe?: (clipId: string, index: number, newTime: number) => void;
@@ -92,6 +94,8 @@ export const TrackRow = memo(function TrackRow({
   trackForwardHighlightIds,
   transitions,
   allClips,
+  selectedTransitionId,
+  onSelectTransition,
   onRemoveTransition,
   onUpdateClip,
   onSetFade,
@@ -369,6 +373,8 @@ export const TrackRow = memo(function TrackRow({
               clipA={clipA}
               clipB={clipB}
               pxPerSecond={pixelsPerSecond}
+              selected={selectedTransitionId === t.id}
+              onSelect={(id) => onSelectTransition?.(id)}
               onRemove={onRemoveTransition}
             />
           );

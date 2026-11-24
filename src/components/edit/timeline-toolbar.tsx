@@ -19,6 +19,7 @@ interface TimelineToolbarProps {
   onPaste: () => void;
   onFreeze: () => void;
   onSmartSubs: () => void;
+  onAddTransition: () => void;
 }
 
 const Ico = ({ children }: { children: React.ReactNode }) => (
@@ -52,6 +53,14 @@ const SubsIcon = () => (
     <path d="M7 16h3" />
   </Ico>
 );
+const TransitionIcon = () => (
+  <Ico>
+    <rect x="3" y="6" width="8" height="12" rx="1" />
+    <rect x="13" y="6" width="8" height="12" rx="1" />
+    <path d="M11 6v12" strokeDasharray="2 2" />
+    <path d="M13 6v12" strokeDasharray="2 2" />
+  </Ico>
+);
 
 interface BtnDef {
   key: string;
@@ -74,6 +83,7 @@ export function TimelineToolbar({
   onPaste,
   onFreeze,
   onSmartSubs,
+  onAddTransition,
 }: TimelineToolbarProps) {
   const toggleMode = (tool: ToolType) =>
     onToolChange(activeTool === tool ? 'select' : tool);
@@ -94,6 +104,7 @@ export function TimelineToolbar({
     [
       { key: 'copy', title: '复制所选片段', icon: <CopyIcon />, onClick: onCopy },
       { key: 'paste', title: '在播放头粘贴', icon: <PasteIcon />, onClick: onPaste },
+      { key: 'transition', title: '转场：在选中片段与其相邻片段之间加 0.5s 溶解（再次点击转场角标上的 × 可移除）', icon: <TransitionIcon />, onClick: onAddTransition },
     ],
     [
       { key: 'music', title: 'AI 生成音乐：在音频轨拖出一段范围', icon: <MusicIcon />, onClick: () => toggleMode('music'), modeTool: 'music' },

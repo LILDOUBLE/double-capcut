@@ -3,6 +3,7 @@
  * writes its markup to the scratchpad, so mobile layout can be verified in a
  * real browser against real class names instead of hand-written harness HTML.
  */
+// @vitest-environment node
 import { writeFileSync } from 'node:fs';
 import { render, fireEvent, screen, within } from '@testing-library/react';
 import { it, vi } from 'vitest';

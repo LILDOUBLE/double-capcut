@@ -9,6 +9,7 @@ import { TimelineTabs } from './timeline-tabs';
 import { TimelineBottomBar } from './timeline-bottom-bar';
 import { ResizeHandle } from './resize-handle';
 import { ClipPropertiesPanel } from './clip-properties-panel';
+import { TransitionPanel } from './transition-panel';
 import { useEditorLayout } from './use-editor-layout';
 import { usePlaybackEngine } from './use-playback-engine';
 import { useNativeVideoSurface } from './use-native-video-surface';
@@ -19,6 +20,13 @@ import {
   addTrack,
   createDefaultTimeline,
   updateClipProperties,
+  setClipFade,
+  applyDissolveBetween,
+  setTransitionDuration,
+  setTransitionType,
+  applyTransitionToAll,
+  removeTransition,
+  resolveTransitionJunction,
   addKeyframe,
   removeKeyframe,
 } from '@/lib/editor/timeline-operations';
@@ -28,7 +36,7 @@ import { toFileUrl } from '@/lib/utils/file-url';
 import { isMediaDebugEnabled, mediaDebug, mediaDebugError } from '@/lib/debug/media-debug';
 import type { Asset } from '@/types/project';
 import { directorPoolRelabel } from '@/lib/director/folders';
-import type { Clip, ToolType, TrackKind, Keyframe, TimelineMarker } from '@/types/timeline';
+import type { Clip, ToolType, TrackKind, Keyframe, TimelineMarker, TransitionType } from '@/types/timeline';
 
 const PROXY_MODE_STORAGE_KEY = 'cinegen_proxy_mode';
 const EDIT_VIEW_STORAGE_PREFIX = 'cinegen_edit_view_v1';
@@ -830,27 +838,133 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
   // Right panel (clip properties)
   // -------------------------
 
-  const selectedClip = useMemo(() => {
-    if (selectedClipIds.size !== 1) return null;
-    const clipId = [...selectedClipIds][0];
-    return timeline.clips.find((c) => c.id === clipId) ?? null;
-  }, [selectedClipIds, timeline.clips]);
+  // 嫌叉选中（视频+联动音频一起选）时检查器仍要能用：
+  // 视觉 tab 用画面片段，音频 tab 用（联动）音频片段。
+  const selectedVisualClip = useMemo(() => {
+    if (selectedClipIds.size === 0) return null;
+    const sel = timeline.clips.filter((c) => selectedClipIds.has(c.id));
+    const byKind = (k: string) => sel.find((c) => state.assets.find((a) => a.id === c.assetId)?.type === k);
+    return byKind('video') ?? byKind('image') ?? sel[0] ?? null;
+  }, [selectedClipIds, timeline.clips, state.assets]);
 
+  const selectedAudioClip = useMemo(() => {
+    if (selectedClipIds.size === 0) return null;
+    const sel = timeline.clips.filter((c) => selectedClipIds.has(c.id));
+    const audio = sel.find((c) => state.assets.find((a) => a.id === c.assetId)?.type === 'audio');
+    if (audio) return audio;
+    // 视频被选但联动音频未选中时，找它的联动音频（剪映：在视频上调音量）
+    const visual = selectedVisualClip;
+    if (visual?.linkedClipIds?.length) {
+      const linked = timeline.clips.find((c) => visual.linkedClipIds!.includes(c.id));
+      if (linked && state.assets.find((a) => a.id === linked.assetId)?.type === 'audio') return linked;
+    }
+    return null;
+  }, [selectedClipIds, timeline.clips, state.assets, selectedVisualClip]);
+
+  const selectedClip = selectedVisualClip;
   const selectedClipAsset = useMemo(() => {
     if (!selectedClip) return null;
     return state.assets.find((a) => a.id === selectedClip.assetId) ?? null;
   }, [selectedClip, state.assets]);
+  const selectedAudioAsset = useMemo(() => {
+    if (!selectedAudioClip) return null;
+    return state.assets.find((a) => a.id === selectedAudioClip.assetId) ?? null;
+  }, [selectedAudioClip, state.assets]);
 
   const handleUpdateClipProps = useCallback(
-    (clipId: string, updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV'>>) => {
+    (clipId: string, updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate'>>) => {
       const updated = updateClipProperties(timeline, clipId, updates);
       dispatch({ type: 'SET_TIMELINE', timelineId: timeline.id, timeline: updated });
     },
     [dispatch, timeline],
   );
 
+  const handleSetClipFade = useCallback(
+    (clipId: string, side: 'in' | 'out', seconds: number) => {
+      const updated = setClipFade(timeline, clipId, side, seconds);
+      dispatch({ type: 'SET_TIMELINE', timelineId: timeline.id, timeline: updated });
+    },
+    [dispatch, timeline],
+  );
+
+  // ---- 剪映式转场面板（左栏内嵌，替换素材库显示） ----
+  const [rightPanelTab, setRightPanelTab] = useState<'picture' | 'animation' | 'transition' | 'color' | 'audio' | 'ai'>('picture');
+  const [selectedTransitionId, setSelectedTransitionId] = useState<string | null>(null);
+
+  const dispatchTimeline = useCallback((next: ReturnType<typeof setClipFade>) => {
+    dispatch({ type: 'SET_TIMELINE', timelineId: timeline.id, timeline: next });
+  }, [dispatch, timeline.id]);
+
+  // 焦点交界：优先"聚焦转场"（选中角标）覆盖片段解析
+  const focusJunction = useMemo(() => {
+    if (selectedTransitionId) {
+      const t = (timeline.transitions ?? []).find((x) => x.id === selectedTransitionId);
+      if (t?.clipBId) return { clipAId: t.clipAId, clipBId: t.clipBId };
+      if (t) return null;
+    }
+    return resolveTransitionJunction(timeline, selectedClipIds, currentTime);
+  }, [timeline, selectedClipIds, currentTime, selectedTransitionId]);
+
+  const focusTransition = useMemo(() => {
+    if (!focusJunction) return null;
+    return (timeline.transitions ?? []).find(
+      (t) => t.clipAId === focusJunction.clipAId && t.clipBId === focusJunction.clipBId,
+    ) ?? null;
+  }, [timeline.transitions, focusJunction]);
+
+  const handleApplyTransitionType = useCallback((type: TransitionType) => {
+    if (focusTransition) {
+      dispatchTimeline(setTransitionType(timeline, focusTransition.id, type));
+      return;
+    }
+    if (!focusJunction) return;
+    const res = applyDissolveBetween(timeline, focusJunction.clipAId, focusJunction.clipBId, 0.5, generateId(), type);
+    if (res) {
+      dispatchTimeline(res.timeline);
+      setSelectedTransitionId(res.transitionId);
+    }
+  }, [timeline, focusTransition, focusJunction, dispatchTimeline]);
+
+  const handleSetTransitionDuration = useCallback((transitionId: string, seconds: number) => {
+    dispatchTimeline(setTransitionDuration(timeline, transitionId, seconds));
+  }, [timeline, dispatchTimeline]);
+
+  const handleApplyTransitionToAll = useCallback((transitionId: string) => {
+    dispatchTimeline(applyTransitionToAll(timeline, transitionId, generateId));
+  }, [timeline, dispatchTimeline]);
+
+  const handleRemoveTransitionItem = useCallback((transitionId: string) => {
+    dispatchTimeline(removeTransition(timeline, transitionId));
+    setSelectedTransitionId(null);
+  }, [timeline, dispatchTimeline]);
+
+  const handleCloseTransitionPanel = useCallback(() => {
+    setLayout({ inspectorVisible: false });
+    setSelectedTransitionId(null);
+  }, [setLayout]);
+
+  // 点轨道上的转场角标：打开右上角面板并切到「转场」页（剪映行为）
+  const handleSelectTransitionCorner = useCallback((transitionId: string | null) => {
+    setSelectedTransitionId(transitionId);
+    if (transitionId) setRightPanelTab('transition');
+  }, []);
+
+  const handleOpenTransitionPanel = useCallback(() => {
+    setRightPanelTab('transition');
+  }, []);
+
+  // 剪映行为：选中片段时自动展开右上角"基础"面板（取消选中不收起来）
+  const hadClipRef = useRef(false);
+  useEffect(() => {
+    const has = selectedVisualClip !== null || selectedAudioClip !== null;
+    if (has && !hadClipRef.current) {
+      setRightPanelTab(selectedVisualClip ? 'picture' : 'audio');
+    }
+    hadClipRef.current = has;
+  }, [selectedVisualClip, selectedAudioClip]);
+
   const handleAddKeyframe = useCallback(
-    (clipId: string, property: 'opacity' | 'volume', time: number, value: number) => {
+    (clipId: string, property: Keyframe['property'], time: number, value: number) => {
       const kf: Keyframe = { time, property, value };
       const updated = addKeyframe(timeline, clipId, kf);
       dispatch({ type: 'SET_TIMELINE', timelineId: timeline.id, timeline: updated });
@@ -874,10 +988,10 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
     setLayout({ inspectorVisible: !layout.inspectorVisible });
   }, [layout.inspectorVisible, setLayout]);
 
+  // 面板常驻：关闭按钮=清除转场角标选中（不再折叠面板）
   const handleCloseRightPanel = useCallback(() => {
-    setLayout({ inspectorVisible: false });
-    setMobilePane('viewer');
-  }, [setLayout]);
+    setSelectedTransitionId(null);
+  }, []);
 
   const handleMobilePaneChange = useCallback((pane: 'media' | 'viewer' | 'timeline' | 'inspector') => {
     setMobilePane(pane);
@@ -892,7 +1006,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
     <div
       className="edit-tab"
       data-panel-mode={isCompact ? 'compact' : 'full'}
-      data-right-panel={layout.inspectorVisible ? 'true' : undefined}
+      data-right-panel="true"
       data-mobile-pane={mobilePane}
       style={{
         '--left-panel-width': `${layout.leftPanelWidth}px`,
@@ -1037,6 +1151,9 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onSnapToggle={() => setSnapEnabled((v) => !v)}
             draggingAsset={draggingAsset}
             onZoomChange={setPxPerSecond}
+            onOpenTransitionPanel={handleOpenTransitionPanel}
+            selectedTransitionId={layout.inspectorVisible && rightPanelTab === 'transition' ? selectedTransitionId : null}
+            onSelectTransition={handleSelectTransitionCorner}
           />
 
           <TimelineBottomBar
@@ -1051,24 +1168,100 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
         </div>
       </div>
 
-      {/* Right panel: clip properties */}
-      {layout.inspectorVisible && (
-        <ResizeHandle
-          direction="horizontal"
-          onResize={handleRightPanelResize}
-          className="edit-tab__right-resize"
-        />
-      )}
-      {layout.inspectorVisible && (
-        <ClipPropertiesPanel
-          clip={selectedClip}
-          asset={selectedClipAsset}
-          onUpdateClip={handleUpdateClipProps}
-          onAddKeyframe={handleAddKeyframe}
-          onRemoveKeyframe={handleRemoveKeyframe}
-          onClose={handleCloseRightPanel}
-        />
-      )}
+      {/* Right panel — 剪映式：固定常驻，不可折叠 */}
+      <ResizeHandle
+        direction="horizontal"
+        onResize={handleRightPanelResize}
+        className="edit-tab__right-resize"
+      />
+      <div className="inspector-panel">
+        <div className="inspector-panel__tabs">
+          {([
+            ['picture', '画面'],
+              ['animation', '动画'],
+              ['transition', '转场'],
+              ['color', '调色'],
+              ['audio', '音频'],
+              ['ai', 'AI'],
+          ] as const).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              className={`inspector-panel__tab${rightPanelTab === tab ? ' inspector-panel__tab--active' : ''}`}
+              onClick={() => setRightPanelTab(tab)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {rightPanelTab === 'picture' && (
+          <ClipPropertiesPanel
+            clip={selectedClip}
+            asset={selectedClipAsset}
+            show="picture"
+            onUpdateClip={handleUpdateClipProps}
+            onSetFade={handleSetClipFade}
+            onAddKeyframe={handleAddKeyframe}
+            onRemoveKeyframe={handleRemoveKeyframe}
+            onClose={handleCloseRightPanel}
+          />
+        )}
+        {rightPanelTab === 'animation' && (
+          <ClipPropertiesPanel
+            clip={selectedClip}
+            asset={selectedClipAsset}
+            show="animation"
+            onUpdateClip={handleUpdateClipProps}
+            onSetFade={handleSetClipFade}
+            onAddKeyframe={handleAddKeyframe}
+            onRemoveKeyframe={handleRemoveKeyframe}
+            onClose={handleCloseRightPanel}
+          />
+        )}
+        {rightPanelTab === 'transition' && (
+          <TransitionPanel
+            timeline={timeline}
+            focusTransition={focusTransition}
+            canCreate={focusJunction != null}
+            onApplyType={handleApplyTransitionType}
+            onSetDuration={handleSetTransitionDuration}
+            onApplyToAll={handleApplyTransitionToAll}
+            onRemove={handleRemoveTransitionItem}
+            onClose={handleCloseRightPanel}
+          />
+        )}
+        {rightPanelTab === 'color' && (
+          <ClipPropertiesPanel
+            clip={selectedClip}
+            asset={selectedClipAsset}
+            show="color"
+            onUpdateClip={handleUpdateClipProps}
+            onSetFade={handleSetClipFade}
+            onAddKeyframe={handleAddKeyframe}
+            onRemoveKeyframe={handleRemoveKeyframe}
+            onClose={handleCloseRightPanel}
+          />
+        )}
+        {rightPanelTab === 'audio' && (
+          <ClipPropertiesPanel
+            clip={selectedAudioClip ?? selectedClip}
+            asset={selectedAudioClip ? selectedAudioAsset : selectedClipAsset}
+            show="audio"
+            onUpdateClip={handleUpdateClipProps}
+            onSetFade={handleSetClipFade}
+            onAddKeyframe={handleAddKeyframe}
+            onRemoveKeyframe={handleRemoveKeyframe}
+            onClose={handleCloseRightPanel}
+          />
+        )}
+        {rightPanelTab === 'ai' && (
+          <div className="inspector-panel__placeholder">
+            <div className="inspector-panel__placeholder-title">AI 工具</div>
+            <p>语音分离 · 音效 · 抠像 · 曲线变速已在本片段检查器（画面/音频页）；文本朗读、智能补帧规划中</p>
+            <p className="inspector-panel__placeholder-hint">已有的 AI 能力在时间线工具栏：AI 音乐 / 填补空隙 / 延长 / 蒙版 / 智能字幕</p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -15,9 +15,9 @@ describe('Claude MCP configuration', () => {
     writeFileSync(file, original);
     const { backupPath } = updateClaudeConfig(file, entry);
     expect(readFileSync(backupPath!, 'utf8')).toBe(original);
-    expect(statSync(backupPath!).mode & 0o777).toBe(0o600);
+    expect(statSync(backupPath!).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
     expect(readClaudeConfig(file).config).toEqual({ preferences: { theme: 'dark' }, mcpServers: { other: { command: 'other' }, cinegen: entry } });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(file).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
   });
   it('creates a missing configuration and makes repeated setup safe', () => {
     updateClaudeConfig(file, entry); updateClaudeConfig(file, entry);

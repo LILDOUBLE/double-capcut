@@ -1,4 +1,5 @@
 // @vitest-environment node
+import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,7 +47,7 @@ describe('Codex assistant transport', () => {
     await expect(run(model)).resolves.toMatchObject({ message: 'Four image nodes.' });
     const args = mocks.spawn.mock.calls[0][1];
     expect(args).not.toContain('-m');
-    expect(args).toEqual(expect.arrayContaining(['--ignore-user-config', '--ignore-rules', '-C', '/tmp/cinegen-test/codex-workspace', 'read-only']));
+    expect(args).toEqual(expect.arrayContaining(['--ignore-user-config', '--ignore-rules', '-C', path.join('/tmp/cinegen-test', 'codex-workspace'), 'read-only']));
     expect(args.at(-1)).toBe('-');
     expect(mocks.write).toHaveBeenCalledWith(expect.stringContaining('Live canvas: four images'));
   });

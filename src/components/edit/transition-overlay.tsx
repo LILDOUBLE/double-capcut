@@ -1,39 +1,41 @@
 import { useCallback } from 'react';
 import type { Transition, Clip } from '@/types/timeline';
 import { clipEndTime } from '@/types/timeline';
+import { TRANSITION_LABELS } from '@/lib/editor/transition-render';
 
 interface TransitionOverlayProps {
   transition: Transition;
   clipA: Clip;
   clipB?: Clip;
   pxPerSecond: number;
+  selected?: boolean;
+  onSelect?: (transitionId: string) => void;
   onRemove: (transitionId: string) => void;
 }
-
-const TYPE_LABELS: Record<Transition['type'], string> = {
-  dissolve: '\u2194',      // ↔
-  fadeToBlack: '\u25C0',   // ◀
-  fadeFromBlack: '\u25B6', // ▶
-};
 
 export function TransitionOverlay({
   transition,
   clipA,
   clipB,
   pxPerSecond,
+  selected,
+  onSelect,
   onRemove,
 }: TransitionOverlayProps) {
   const width = transition.duration * pxPerSecond;
 
   let left: number;
-  if (transition.type === 'dissolve' && clipB) {
-    // Dissolve: positioned at the overlap region [clipB.startTime, clipEndTime(clipA)]
-    left = clipB.startTime * pxPerSecond;
+  if (transition.clipBId) {
+    // 剪映真模型：转场块骑在交界 J 上居中 [J-dur/2, J+dur/2]；
+    // 旧涟漪存档（A 尾越过 B 起点）则覆盖实际重叠区 [B.start, A.end]。
+    const junction = clipB ? (clipEndTime(clipA) + clipB.startTime) / 2 : clipA.startTime;
+    const overlapping = clipB && clipEndTime(clipA) - clipB.startTime > 0.001;
+    left = overlapping
+      ? clipB!.startTime * pxPerSecond
+      : (junction - transition.duration / 2) * pxPerSecond;
   } else if (transition.type === 'fadeFromBlack') {
-    // Fade from black: starts at clipA's start
     left = clipA.startTime * pxPerSecond;
   } else {
-    // Fade to black: ends at clipA's end
     left = (clipEndTime(clipA) - transition.duration) * pxPerSecond;
   }
 
@@ -45,19 +47,30 @@ export function TransitionOverlay({
     [transition.id, onRemove],
   );
 
+  const handleClick = useCallback(
+    (e: React.PointerEvent) => {
+      e.stopPropagation();
+      onSelect?.(transition.id);
+    },
+    [transition.id, onSelect],
+  );
+
+  const label = TRANSITION_LABELS[transition.type] ?? '转场';
+
   return (
     <div
-      className={`transition-overlay transition-overlay--${transition.type}`}
+      className={`transition-overlay transition-overlay--${transition.type}${selected ? ' transition-overlay--selected' : ''}`}
       style={{ left, width: Math.max(8, width) }}
+      onPointerDown={handleClick}
+      title={`${label} 转场（点击编辑）`}
     >
-      <span className="transition-overlay__icon">
-        {TYPE_LABELS[transition.type]}
-      </span>
+      <span className="transition-overlay__icon">⇄</span>
+      <span className="transition-overlay__label">{label}</span>
       <button
         type="button"
         className="transition-overlay__remove"
         onPointerDown={handleRemove}
-        title="Remove transition"
+        title="移除转场"
       >
         &times;
       </button>

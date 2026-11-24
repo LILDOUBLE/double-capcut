@@ -29,6 +29,10 @@ import {
   moveKeyframe,
   addTransition,
   removeTransition,
+  applyDissolveBetween,
+  setTransitionDuration,
+  applyTransitionToAll,
+  resolveTransitionJunction,
   updateTransition,
   updateClipProperties,
   fadeEnvelope,
@@ -1019,6 +1023,162 @@ describe('removeTransition', () => {
     const result = removeTransition(tl, 'tr1');
     expect(result.transitions).toHaveLength(0);
   });
+
+  it('legacy ripple saves: overlapping clipB ripples back on removal', () => {
+    // 旧"涟漪存档"：B 被左移过、A 尾越过 B 起点 → 删除时整体右移回原位
+    const tl = makeTimeline({
+      clips: [
+        makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 10 }),
+        makeClip({ id: 'c2', trackId: 'v1', startTime: 9.5, duration: 10 }),
+      ],
+      transitions: [{ id: 'tr1', type: 'dissolve', duration: 0.5, clipAId: 'c1', clipBId: 'c2' }],
+    });
+    const result = removeTransition(tl, 'tr1');
+    expect(result.transitions).toHaveLength(0);
+    expect(result.clips.find((c) => c.id === 'c2')!.startTime).toBeCloseTo(10);
+  });
+
+  it('new model: removal moves nothing', () => {
+    const tl = makeTimeline({
+      clips: [
+        makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 10 }),
+        makeClip({ id: 'c2', trackId: 'v1', startTime: 10, duration: 10 }),
+      ],
+      transitions: [{ id: 'tr1', type: 'dissolve', duration: 0.5, clipAId: 'c1', clipBId: 'c2' }],
+    });
+    const result = removeTransition(tl, 'tr1');
+    expect(result.clips.find((c) => c.id === 'c2')!.startTime).toBeCloseTo(10);
+  });
+});
+
+describe('applyDissolveBetween', () => {
+  const adjacent = () =>
+    makeTimeline({
+      clips: [
+        makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 12, trimEnd: 2 }),
+        makeClip({ id: 'c2', trackId: 'v1', startTime: 10, duration: 10, trimStart: 2 }),
+      ],
+      transitions: [],
+    });
+
+  it('adds a dissolve between adjacent clips and overlaps them', () => {
+    const res = applyDissolveBetween(adjacent(), 'c1', 'c2', 0.5, 'tr1');
+    expect(res).not.toBeNull();
+    expect(res!.timeline.transitions).toHaveLength(1);
+    expect(res!.timeline.transitions[0].duration).toBeCloseTo(0.5);
+    // 剪映真模型：添加转场不移动任何片段
+    expect(res!.timeline.clips.find((c) => c.id === 'c2')!.startTime).toBeCloseTo(10);
+  });
+
+  it('adds a dissolve even without handle material (JianYing semantics)', () => {
+    const tl = makeTimeline({
+      clips: [
+        makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 10 }),
+        makeClip({ id: 'c2', trackId: 'v1', startTime: 10, duration: 10 }),
+      ],
+      transitions: [],
+    });
+    const res = applyDissolveBetween(tl, 'c1', 'c2', 0.5, 'tr1');
+    expect(res).not.toBeNull();
+    expect(res!.timeline.clips.find((c) => c.id === 'c2')!.startTime).toBeCloseTo(10);
+  });
+
+  it('does not move linked partner clips either (no-ripple model)', () => {
+    const tl = makeTimeline({
+      clips: [
+        makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 12, trimEnd: 2 }),
+        makeClip({ id: 'c2', trackId: 'v1', startTime: 10, duration: 10, linkedClipIds: ['a2'] }),
+        makeClip({ id: 'a2', trackId: 'a1', startTime: 10, duration: 10, linkedClipIds: ['c2'] }),
+      ],
+      transitions: [],
+    });
+    const res = applyDissolveBetween(tl, 'c1', 'c2', 0.5, 'tr1');
+    expect(res!.timeline.clips.find((c) => c.id === 'c2')!.startTime).toBeCloseTo(10);
+    expect(res!.timeline.clips.find((c) => c.id === 'a2')!.startTime).toBeCloseTo(10);
+  });
+
+  it('clamps duration to half of the shorter clip (JianYing rule)', () => {
+    const tl = adjacent();
+    const res = applyDissolveBetween(tl, 'c1', 'c2', 5, 'tr1');
+    // visA = 12-0-2 = 10, visB = 10-2-0 = 8 -> max = 8/2 = 4
+    expect(res!.timeline.transitions[0].duration).toBeCloseTo(4);
+  });
+
+  it('returns null for non-adjacent clips', () => {
+    const tl = adjacent();
+    const shifted = { ...tl, clips: tl.clips.map((c) => (c.id === 'c2' ? { ...c, startTime: 11 } : c)) };
+    expect(applyDissolveBetween(shifted, 'c1', 'c2', 0.5, 'tr1')).toBeNull();
+  });
+
+  it('returns null when clips are on different tracks', () => {
+    const tl = adjacent();
+    const other = { ...tl, clips: tl.clips.map((c) => (c.id === 'c2' ? { ...c, trackId: 'v2' } : c)) };
+    expect(applyDissolveBetween(other, 'c1', 'c2', 0.5, 'tr1')).toBeNull();
+  });
+});
+
+describe('setTransitionDuration', () => {
+  it('ripples content after the junction when duration changes', () => {
+    // 已有转场：A 0-10，重叠 0.5，B 从 9.5 开始，其后 c3 在 19.5
+    const tl = makeTimeline({
+      clips: [
+        makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 12, trimEnd: 2 }),
+        makeClip({ id: 'c2', trackId: 'v1', startTime: 9.5, duration: 10 }),
+        makeClip({ id: 'c3', trackId: 'v1', startTime: 19.5, duration: 5 }),
+      ],
+      transitions: [{ id: 'tr1', type: 'dissolve', duration: 0.5, clipAId: 'c1', clipBId: 'c2' }],
+    });
+    const result = setTransitionDuration(tl, 'tr1', 1.5);
+    expect(result.transitions[0].duration).toBeCloseTo(1.5);
+    expect(result.clips.find((c) => c.id === 'c2')!.startTime).toBeCloseTo(8.5);
+    expect(result.clips.find((c) => c.id === 'c3')!.startTime).toBeCloseTo(18.5);
+  });
+});
+
+describe('applyTransitionToAll', () => {
+  it('replicates source transition to all clean adjacent junctions', () => {
+    const tl = makeTimeline({
+      clips: [
+        makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 12, trimEnd: 2 }),
+        makeClip({ id: 'c2', trackId: 'v1', startTime: 10, duration: 12, trimStart: 2, trimEnd: 2 }),
+        makeClip({ id: 'c3', trackId: 'v1', startTime: 18, duration: 12, trimStart: 2 }),
+      ],
+      transitions: [],
+    });
+    const first = applyDissolveBetween(tl, 'c1', 'c2', 0.5, 'tr1', 'wipeRight')!;
+    const result = applyTransitionToAll(first.timeline, 'tr1', () => 'tr2');
+    expect(result.transitions).toHaveLength(2);
+    const tr2 = result.transitions.find((t) => t.id === 'tr2')!;
+    expect(tr2.type).toBe('wipeRight');
+    expect(tr2.clipAId).toBe('c2');
+    expect(tr2.clipBId).toBe('c3');
+  });
+});
+
+describe('resolveTransitionJunction', () => {
+  const tl = () => makeTimeline({
+    clips: [
+      makeClip({ id: 'c1', trackId: 'v1', startTime: 0, duration: 12, trimEnd: 2 }),
+      makeClip({ id: 'c2', trackId: 'v1', startTime: 10, duration: 10 }),
+    ],
+  });
+  it('two selected adjacent clips form the junction', () => {
+    expect(resolveTransitionJunction(tl(), new Set(['c1', 'c2']), 0))
+      .toEqual({ clipAId: 'c1', clipBId: 'c2' });
+  });
+  it('one selected clip pairs with its neighbor', () => {
+    expect(resolveTransitionJunction(tl(), new Set(['c1']), 0))
+      .toEqual({ clipAId: 'c1', clipBId: 'c2' });
+  });
+  it('no selection uses the junction nearest the playhead', () => {
+    expect(resolveTransitionJunction(tl(), new Set(), 9))
+      .toEqual({ clipAId: 'c1', clipBId: 'c2' });
+  });
+  it('returns null for non-adjacent selections', () => {
+    const gapped = tl();
+    gapped.clips[1].startTime = 20;
+    expect(resolveTransitionJunction(gapped, new Set(['c1', 'c2']), 0)).toBeNull();
+  });
 });
 
 describe('updateTransition', () => {
@@ -1107,5 +1267,102 @@ describe('fadeEnvelope / setClipFade (剪映式淡入淡出)', () => {
     expect(cleared.clips[0].fadeIn).toBe(0);
     const out = setClipFade(tl, 'c1', 'out', 1.5);
     expect(out.clips[0].fadeOut).toBe(1.5);
+  });
+});
+
+describe('剪映式片段属性（变换/动画/调色）', () => {
+  const mk = () => makeTimeline({ clips: [makeClip()] });
+  it('updateClipProperties clamps transform & color props', () => {
+    const tl = mk();
+    const updated = updateClipProperties(tl, 'clip-1', {
+      posX: 5, posY: -5, scale: 50, rotation: 200, brightness: -3, animDuration: 10,
+    });
+    const clip = updated.clips.find((c) => c.id === 'clip-1')!;
+    expect(clip.posX).toBe(1);
+    expect(clip.posY).toBe(-1);
+    expect(clip.scale).toBe(10);
+    expect(clip.rotation).toBe(-160); // 200 → wrapped to [-180,180)
+    expect(clip.brightness).toBe(-1);
+    expect(clip.animDuration).toBe(5);
+  });
+
+  it('empty animIn/animOut deletes the field', () => {
+    const tl = mk();
+    let updated = updateClipProperties(tl, 'clip-1', { animIn: 'fade' });
+    expect(updated.clips.find((c) => c.id === 'clip-1')!.animIn).toBe('fade');
+    updated = updateClipProperties(updated, 'clip-1', { animIn: '' });
+    expect(updated.clips.find((c) => c.id === 'clip-1')!.animIn).toBeUndefined();
+  });
+});
+
+describe('转场涟漪不破坏跨交界长音频（BGM 错位回归）', () => {
+  const tlWithBgm = () => makeTimeline({
+    clips: [
+      makeClip({ id: 'vA', trackId: 'v1', startTime: 0, duration: 10 }),
+      makeClip({ id: 'vB', trackId: 'v1', startTime: 10, duration: 10 }),
+      makeClip({ id: 'bgm', trackId: 'a1', startTime: 0, duration: 20 }),
+    ],
+  });
+
+  it('add transition moves/splits nothing (BGM untouched)', () => {
+    const { timeline: out } = applyDissolveBetween(tlWithBgm(), 'vA', 'vB', 1, 'tr1')!;
+    const audios = out.clips.filter((c) => c.trackId === 'a1');
+    expect(audios).toHaveLength(1); // 不切分
+    expect(audios[0].startTime).toBeCloseTo(0, 5);
+    expect(out.clips.find((c) => c.id === 'vB')!.startTime).toBeCloseTo(10, 5);
+  });
+
+  it('remove transition moves nothing, audio still aligned', () => {
+    const { timeline: added } = applyDissolveBetween(tlWithBgm(), 'vA', 'vB', 1, 'tr1')!;
+    const removed = removeTransition(added, 'tr1');
+    expect(removed.clips.find((c) => c.id === 'vB')!.startTime).toBeCloseTo(10, 5);
+    expect(removed.clips.find((c) => c.id === 'bgm')!.startTime).toBeCloseTo(0, 5);
+  });
+
+  it('remove works for non-dissolve overlap types too', () => {
+    const { timeline: added } = applyDissolveBetween(tlWithBgm(), 'vA', 'vB', 1, 'tr1', 'wipeRight')!;
+    const removed = removeTransition(added, 'tr1');
+    const vB = removed.clips.find((c) => c.id === 'vB')!;
+    expect(vB.startTime).toBeCloseTo(10, 5);
+  });
+});
+
+describe('resolveTransitionJunction 剪映式焦点规则', () => {
+  const tl3 = () => makeTimeline({
+    clips: [
+      makeClip({ id: 'vA', trackId: 'v1', startTime: 0, duration: 10 }),
+      makeClip({ id: 'vB', trackId: 'v1', startTime: 10, duration: 10 }),
+      makeClip({ id: 'vC', trackId: 'v1', startTime: 20, duration: 10 }),
+    ],
+  });
+
+  it('single selection: playhead in first half targets the head junction', () => {
+    const j = resolveTransitionJunction(tl3(), new Set(['vB']), 11)!;
+    expect(j).toEqual({ clipAId: 'vA', clipBId: 'vB' });
+  });
+
+  it('single selection: playhead in second half targets the tail junction', () => {
+    const j = resolveTransitionJunction(tl3(), new Set(['vB']), 18)!;
+    expect(j).toEqual({ clipAId: 'vB', clipBId: 'vC' });
+  });
+
+  it('single selection falls back to the other side when preferred side has no adjacent clip', () => {
+    // vA 前半段（头部无邻居）→ 回退尾部 (vA, vB)
+    const j = resolveTransitionJunction(tl3(), new Set(['vA']), 1)!;
+    expect(j).toEqual({ clipAId: 'vA', clipBId: 'vB' });
+  });
+
+  it('linked-audio companion selection is ignored (video + its audio = one clip)', () => {
+    const tl = makeTimeline({
+      clips: [
+        makeClip({ id: 'vA', trackId: 'v1', startTime: 0, duration: 10 }),
+        makeClip({ id: 'aA', trackId: 'a1', startTime: 0, duration: 10 }),
+        makeClip({ id: 'vB', trackId: 'v1', startTime: 10, duration: 10 }),
+        makeClip({ id: 'aB', trackId: 'a1', startTime: 10, duration: 10 }),
+      ],
+    });
+    // 选中 vB（含联动 aB），播放头在 vB 后半 → 期望尾部交界 (vB, vC)？没有 vC → 回退 (vA, vB)
+    const j = resolveTransitionJunction(tl, new Set(['vB', 'aB']), 18)!;
+    expect(j).toEqual({ clipAId: 'vA', clipBId: 'vB' });
   });
 });

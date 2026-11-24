@@ -123,8 +123,21 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./tests/setup.ts'],
-    environmentMatchGlobs: [
-      ['tests/electron/**', 'node'],
-    ],
+    // React resolves act() only in its development build. A shell-level
+    // NODE_ENV=production (common on Windows dev boxes) otherwise makes React
+    // load the production build and every RTL render throws "React.act is not
+    // a function". Pin the test environment explicitly.
+    env: { NODE_ENV: 'test' },
+    // backend/tests/*.mjs are node:test suites requiring `backend` build
+    // output; excluded so the root vitest run stays green.
+    // remote/site/web/vercel suites are node:test/.mjs packages with their own
+    // runners (and need their own build output); they are not root-vitest suites.
+    exclude: ['backend/**', 'remote/tests/**', 'site/tests/**', 'web/server/**', 'tests/vercel/**', 'node_modules/**', 'dist/**', 'dist-electron/**'],
+    // NOTE: environmentMatchGlobs was removed in Vitest 3+/4 — per-file
+    // `// @vitest-environment node` pragmas are the supported mechanism.
+    // (tests importing electron/ipc rely on @vitest-environment node pragmas)
+    // Windows + Vitest 4 fork pool: the node-env worker for the audio-sync
+    // suite dies on load under forks; threads pool runs it fine.
+    poolMatchGlobs: [['tests/electron/workers/**', 'threads']],
   },
 });

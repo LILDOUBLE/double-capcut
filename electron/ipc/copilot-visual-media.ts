@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { getFfmpegPath } from '../lib/ffmpeg-paths.js';
@@ -308,12 +309,14 @@ export interface PreparedClipReference {
 export function resolveLocalSourcePath(fileRef: string): string | null {
   const trimmed = fileRef.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith('local-media://file/')) {
+  // 前缀判定不能带尾斜杠：Windows 路径以盘符开头（local-media://fileC:\...），
+  // 旧写法 'local-media://file/' 在 Windows 上永不命中。
+  if (trimmed.startsWith('local-media://file')) {
     const decoded = decodeURIComponent(trimmed.replace('local-media://file', ''));
     return resolveExistingPath(decoded);
   }
   if (trimmed.startsWith('file://')) {
-    try { return resolveExistingPath(decodeURIComponent(new URL(trimmed).pathname)); } catch { return null; }
+    try { return resolveExistingPath(fileURLToPath(trimmed)); } catch { return null; }
   }
   return resolveExistingPath(trimmed);
 }

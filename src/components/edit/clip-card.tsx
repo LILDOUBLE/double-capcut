@@ -37,7 +37,7 @@ interface ClipCardProps {
   onAdvancedMouseDown?: (e: React.MouseEvent, clip: Clip, edge: 'left' | 'right' | 'body') => void;
   highlighted?: boolean;
   rippleAffected?: boolean;
-  onUpdateClip?: (clipId: string, updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV'>>) => void;
+  onUpdateClip?: (clipId: string, updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate'>>) => void;
   onSetFade?: (clipId: string, side: 'in' | 'out', seconds: number) => void;
   onAddKeyframe?: (clipId: string, property: 'opacity' | 'volume', time: number, value: number) => void;
   onMoveKeyframe?: (clipId: string, index: number, newTime: number) => void;

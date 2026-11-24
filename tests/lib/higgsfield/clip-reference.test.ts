@@ -1,7 +1,9 @@
+// @vitest-environment node
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { resolveLocalSourcePath } from '../../../electron/ipc/copilot-visual-media';
 
 let tmpFile: string;
@@ -25,7 +27,8 @@ describe('resolveLocalSourcePath', () => {
   });
 
   it('resolves a file:// URL', () => {
-    expect(resolveLocalSourcePath(`file://${tmpFile}`)).toBe(tmpFile);
+    // 用 pathToFileURL 构造：Windows 上 `file://C:\...` 不是合法 URL 形态
+    expect(resolveLocalSourcePath(pathToFileURL(tmpFile).href)).toBe(tmpFile);
   });
 
   it('decodes percent-encoded paths', () => {

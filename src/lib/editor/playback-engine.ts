@@ -2,6 +2,10 @@ import type { Timeline, Clip, Track } from '@/types/timeline';
 import type { Asset } from '@/types/project';
 import { clipEffectiveDuration, clipEndTime } from '@/types/timeline';
 import { interpolateProperty, fadeEnvelope } from './timeline-operations';
+import { isOverlapTransition, transitionFrameVisual, maskVisual } from './transition-render';
+import { clipAnimVisual } from './clip-animation';
+import { findSoundEffect } from './sound-effects';
+import type { SoundEffectPreset } from './sound-effects';
 import { toFileUrl } from '@/lib/utils/file-url';
 import { mediaDebug, mediaDebugWarn } from '@/lib/debug/media-debug';
 
@@ -53,6 +57,8 @@ export class PlaybackEngine {
   // Video pool — keyed by clip ID so each clip gets its own element
   private videoPool = new Map<string, HTMLVideoElement>();
   private videoContainer: HTMLDivElement | null = null;
+  /** 闪黑/闪白转场的全屏遮罩层（惰性创建，挂在 videoContainer 上） */
+  private flashOverlay: HTMLDivElement | null = null;
   private pendingSeeks = new Map<HTMLVideoElement, number>();
 
   // Audio playback (HTML media elements with optional Web Audio gain routing for clip boost)
@@ -61,6 +67,9 @@ export class PlaybackEngine {
   private trackVolumes = new Map<string, number>();
   private audioContext: AudioContext | null = null;
   private mediaAudioNodes = new Map<HTMLMediaElement, { source: MediaElementAudioSourceNode; gain: GainNode }>();
+  private voiceFilterChains = new Map<HTMLMediaElement, BiquadFilterNode[]>();
+  // 剪映"音效"：播放头越过片段起点时合成一次（前进 crossing 触发，回退/跳转重置）
+  private firedSoundEffectClips = new Set<string>();
   private audioGraphUnavailable = false;
 
   // Proxy mode + runtime fallback state
@@ -151,6 +160,7 @@ export class PlaybackEngine {
     // Clear newly-active tracking so all clips get force-seeked on the next syncVideo
     this.activeClipIdsPrev.clear();
     this.clipEntryTimestamps.clear();
+    this.firedSoundEffectClips.clear();
     this.updateVideoPool(true);
     this.syncVideo();
     this.syncAudio();
@@ -507,6 +517,54 @@ export class PlaybackEngine {
     }
   }
 
+  /**
+   * 剪映"语音分离"预览近似：keepAmbient=低通留环境声，isolateVoice=带通留人声。
+   * （剪映真人声分离是 AI 模型；预览用滤波器近似方向，导出同滤波链。）
+   */
+  private applyVoiceFilter(el: HTMLMediaElement, mode?: string): void {
+    const ctx = this.audioContext;
+    if (!ctx) return;
+    let chain = this.voiceFilterChains.get(el);
+    const want = mode === 'keepAmbient' || mode === 'isolateVoice' ? mode : null;
+    if (!want) {
+      if (chain) {
+        try { chain[0].disconnect(); chain[chain.length - 1].disconnect(); } catch {}
+        this.voiceFilterChains.delete(el);
+        // 重新直连 source→gain
+        const node = this.mediaAudioNodes.get(el);
+        if (node) { try { node.gain.connect(ctx.destination); } catch {} }
+      }
+      return;
+    }
+    const node = this.mediaAudioNodes.get(el);
+    if (!node) return;
+    if (!chain) {
+      chain = want === 'keepAmbient'
+        ? [ctx.createBiquadFilter()]
+        : [ctx.createBiquadFilter(), ctx.createBiquadFilter()];
+      this.voiceFilterChains.set(el, chain);
+    }
+    if (want === 'keepAmbient') {
+      const lp = chain[0] as BiquadFilterNode;
+      lp.type = 'lowpass';
+      lp.frequency.value = 500;
+    } else {
+      const hp = chain[0] as BiquadFilterNode;
+      hp.type = 'highpass';
+      hp.frequency.value = 200;
+      const lp = chain[1] as BiquadFilterNode;
+      lp.type = 'lowpass';
+      lp.frequency.value = 3400;
+    }
+    // 拓扑：source → filters → gain → destination
+    try { node.gain.disconnect(); } catch {}
+    node.source.disconnect();
+    let prev: AudioNode = node.source;
+    for (const f of chain) { prev.connect(f); prev = f; }
+    prev.connect(node.gain);
+    node.gain.connect(ctx.destination);
+  }
+
   private setMediaElementGain(el: HTMLMediaElement, gainValue: number, muted = false): void {
     const safeGain = Math.max(0, gainValue);
     const node = this.ensureMediaAudioNode(el);
@@ -710,6 +768,10 @@ export class PlaybackEngine {
       return ai - bi;
     });
 
+    // 本帧活跃的重叠转场 + 闪光遮罩（剪映式转场效果）
+    const activeOverlapTransitions = this.getActiveOverlapTransitions();
+    this.updateFlashOverlay(activeOverlapTransitions);
+
     // Sync each active clip
     let z = 1;
     for (const entry of activeVisuals) {
@@ -745,19 +807,64 @@ export class PlaybackEngine {
       // 剪映式淡入淡出角标（乘性包络）
       opacity *= fadeEnvelope(entry.clip, clipTime);
 
-      // Transition effects (dissolve/fade)
-      opacity = this.applyTransitionOpacity(entry.clip, opacity);
+      // 出入场动画（透明度分量；变换分量在下方 transform 处应用）
+      const anim = clipAnimVisual(entry.clip, clipTime, clipEffectiveDuration(entry.clip));
+      opacity *= anim.opacityMul;
+
+      // Transition effects: dissolve/fade + 剪映式重叠转场（闪黑闪白/擦除/平移/缩放）
+      const tv = this.getClipTransitionVisual(entry.clip, activeOverlapTransitions);
+      opacity *= tv.opacityMul;
 
       // Suppress visibility until seek settles to avoid showing a corrupt/wrong frame
       if (seekPending) opacity = 0;
 
-      // Flip transforms
-      const scaleX = entry.clip.flipH ? -1 : 1;
-      const scaleY = entry.clip.flipV ? -1 : 1;
-      el.style.transform = `scale(${scaleX}, ${scaleY})`;
+      // 剪映式变换（位置/缩放/旋转，支持关键帧）+ 出入场动画 + Flip + 转场附加变换/裁剪
+      const kfScale = interpolateProperty(entry.clip, 'scale', clipTime, entry.clip.scale ?? 1);
+      const baseScale = kfScale * anim.scaleMul;
+      const scaleX = (entry.clip.flipH ? -1 : 1) * baseScale;
+      const scaleY = (entry.clip.flipV ? -1 : 1) * baseScale;
+      const posX = interpolateProperty(entry.clip, 'posX', clipTime, entry.clip.posX ?? 0) + anim.dx;
+      const posY = interpolateProperty(entry.clip, 'posY', clipTime, entry.clip.posY ?? 0) + anim.dy;
+      const rot = interpolateProperty(entry.clip, 'rotation', clipTime, entry.clip.rotation ?? 0) + anim.rotation;
+      const move = posX !== 0 || posY !== 0 ? ` translate(${(posX * 100).toFixed(2)}%, ${(posY * 100).toFixed(2)}%)` : '';
+      const spin = rot !== 0 ? ` rotate(${rot.toFixed(2)}deg)` : '';
+      el.style.transform = `${move}scale(${scaleX}, ${scaleY})${spin}${tv.extraTransform ? ` ${tv.extraTransform}` : ''}`;
+      el.style.transformOrigin = tv.origin ?? '';
+      // 蒙版与转场裁剪共存：优先转场裁剪（转场期更短暂）
+      const mask = maskVisual(entry.clip.maskType, entry.clip.maskFeather ?? 0, entry.clip.maskInvert ?? false);
+      el.style.clipPath = tv.clipPath ?? mask.clipPath ?? '';
+      el.style.maskImage = mask.maskImage ?? '';
+      el.style.webkitMaskImage = mask.maskImage ?? '';
+      el.style.maskComposite = mask.maskComposite ? ('' + mask.maskComposite) as string : '';
+      // 剪映混合模式（预览=CSS blend，作用于下层画面）
+      el.style.mixBlendMode = entry.clip.mixMode ?? '';
+      // 剪映式调色（基础三级 + 色温 + 动画/转场模糊）
+      const br = entry.clip.brightness ?? 0;
+      const ct = entry.clip.contrast ?? 0;
+      const sa = entry.clip.saturate ?? 0;
+      const tp = entry.clip.temperature ?? 0;
+      const filterBits: string[] = [];
+      if (br !== 0) filterBits.push(`brightness(${Math.max(0, 1 + br * 0.5).toFixed(3)})`);
+      if (ct !== 0) filterBits.push(`contrast(${(1 + ct).toFixed(3)})`);
+      if (sa !== 0) filterBits.push(`saturate(${(1 + sa).toFixed(3)})`);
+      if (tp !== 0) filterBits.push(`sepia(${(Math.abs(tp) * 0.5).toFixed(3)}) hue-rotate(${(tp > 0 ? -18 : 22).toFixed(0)}deg)`);
+      if (anim.blurPx > 0.1) filterBits.push(`blur(${anim.blurPx.toFixed(1)}px)`);
+      if (tv.filterExtra) filterBits.push(tv.filterExtra);
+      if (entry.clip.cutoutMode && entry.clip.cutoutMode !== 'none') {
+        // 抠像预览近似：主体=提高对比+去背景边缘（真实语义需模型分割，见导出注释）
+        filterBits.push('contrast(1.15) saturate(1.05)');
+      }
+      el.style.filter = filterBits.join(' ');
+      if (entry.clip.cutoutMode === 'bg') {
+        el.style.objectFit = 'contain';
+        el.style.backgroundColor = entry.clip.cutoutBgColor ?? '#00ff00';
+      } else {
+        el.style.backgroundColor = '';
+      }
 
       el.style.opacity = String(opacity);
-      el.style.zIndex = String(z++);
+      // 转场中的进入方（B 层）盖在普通轨序之上（闪光遮罩 9000 之下）
+      el.style.zIndex = tv.isTopLayer ? '8000' : String(z++);
       if (!isVideoAsset) {
         el.pause();
         this.pendingSeeks.delete(el);
@@ -766,7 +873,18 @@ export class PlaybackEngine {
       }
       const canSeek = el.readyState >= 1;
       const pendingSourceTime = this.pendingSeeks.get(el);
-      const targetTime = pendingSourceTime ?? sourceTime;
+      const targetTime = pendingSourceTime ?? tv.frozenSourceTime ?? sourceTime;
+
+      // 转场骑缝窗口边缘：冻结帧（剪映 duplicate frames）。钉住元素、禁止正常播放推进。
+      if (tv.frozenSourceTime !== undefined && isVideoAsset && canSeek) {
+        if (!el.paused) el.pause();
+        if (Math.abs(el.currentTime - tv.frozenSourceTime) > 0.05) {
+          el.currentTime = tv.frozenSourceTime;
+        }
+        el.style.opacity = String(opacity);
+        el.style.zIndex = tv.isTopLayer ? '8000' : String(z++);
+        continue;
+      }
 
       if (!canSeek) {
         this.pendingSeeks.set(el, sourceTime);
@@ -796,6 +914,8 @@ export class PlaybackEngine {
 
       if (this._isPlaying) {
         el.playbackRate = this._speed * clipSpeed;
+        // 剪映变速：常规=音调随速度（磁带效应），曲线变速=保持音调（时间伸缩）
+        el.preservesPitch = (entry.clip.speedMode ?? 'normal') === 'curve';
         const drift = canSeek ? Math.abs(el.currentTime - targetTime) : 0;
         if (canSeek && drift > PlaybackEngine.DRIFT_CORRECTION_SECONDS) {
           const lastCorrection = this.driftCorrectionTimestamps.get(el) ?? 0;
@@ -863,6 +983,7 @@ export class PlaybackEngine {
       el.style.opacity = '0';
       el.style.zIndex = '0';
       el.style.transform = '';
+      el.style.filter = '';
       if (!el.paused) el.pause();
       this.playbackHealth.delete(clipId);
 
@@ -895,53 +1016,136 @@ export class PlaybackEngine {
   }
 
   /**
-   * Apply transition opacity adjustments for dissolve/fade transitions.
-   * Returns the modified opacity value for the clip.
+   * 当前播放时刻处于活跃期的重叠转场（叠化/闪黑/闪白/擦除/平移/缩放等）。
+   * 剪映真模型：片段不重叠、不移动 —— 转场窗口**骑在交界 J 上居中**：
+   * [J - dur/2, J + dur/2]。A 尾半段与 B 头半段被效果吃掉，窗口两端超出
+   * 单段范围的画用**冻结帧**补（= 剪映自动补重复帧 duplicate frames）。
+   * 兼容旧"涟漪存档"：若 A 尾已越过 B 起点（历史重叠），窗口取 [B.start, A.end]。
    */
-  private applyTransitionOpacity(clip: Clip, baseOpacity: number): number {
-    if (!this.timeline) return baseOpacity;
-
-    let opacity = baseOpacity;
-
+  private getActiveOverlapTransitions(): Array<{
+    transition: Timeline['transitions'][number];
+    clipA: Clip;
+    clipB: Clip;
+    p: number;
+  }> {
+    type Active = { transition: Timeline['transitions'][number]; clipA: Clip; clipB: Clip; p: number };
+    const out: Active[] = [];
+    if (!this.timeline) return out;
     for (const transition of (this.timeline.transitions ?? [])) {
-      if (transition.type === 'dissolve' && transition.clipBId) {
-        const clipA = this.timeline.clips.find((c) => c.id === transition.clipAId);
-        const clipB = this.timeline.clips.find((c) => c.id === transition.clipBId);
-        if (!clipA || !clipB) continue;
+      if (!transition.clipBId || !isOverlapTransition(transition.type)) continue;
+      const clipA = this.timeline.clips.find((c) => c.id === transition.clipAId);
+      const clipB = this.timeline.clips.find((c) => c.id === transition.clipBId);
+      if (!clipA || !clipB) continue;
+      const endA = clipEndTime(clipA);
+      let winStart: number;
+      let winEnd: number;
+      if (endA - clipB.startTime > 0.001) {
+        // 旧涟漪存档：A、B 实际重叠，重叠区即窗口
+        winStart = clipB.startTime;
+        winEnd = endA;
+      } else {
+        // 新模型：交界 J = A 尾 = B 头（允许亚帧误差），窗口居中骑缝
+        const junction = (endA + clipB.startTime) / 2;
+        winStart = junction - transition.duration / 2;
+        winEnd = junction + transition.duration / 2;
+      }
+      if (winEnd - winStart <= 0.001) continue;
+      if (this._currentTime < winStart || this._currentTime >= winEnd) continue;
+      out.push({ transition, clipA, clipB, p: (this._currentTime - winStart) / (winEnd - winStart) });
+    }
+    return out;
+  }
 
-        // Overlap region: [clipB.startTime, clipEndTime(clipA)]
-        const overlapStart = clipB.startTime;
-        const overlapEnd = clipEndTime(clipA);
-        if (this._currentTime < overlapStart || this._currentTime >= overlapEnd) continue;
+  /**
+   * 计算某片段在本帧因转场产生的视觉修正（不透明度乘子、裁剪、附加变换、是否顶层）。
+   * 重叠类转场：A 层用 aOpacity、B 层用 bOpacity+裁剪/位移（B 提升到顶层遮盖 A）。
+   * 旧版 fadeToBlack/fadeFromBlack 保持原单边淡化行为。
+   */
+  private getClipTransitionVisual(
+    clip: Clip,
+    activeOverlap: Array<{ transition: Timeline['transitions'][number]; clipA: Clip; clipB: Clip; p: number }>,
+  ): { opacityMul: number; clipPath?: string; extraTransform?: string; origin?: string; filterExtra?: string; isTopLayer?: boolean; frozenSourceTime?: number } {
+    let opacityMul = 1;
+    let clipPath: string | undefined;
+    let extraTransform: string | undefined;
+    let origin: string | undefined;
+    let filterExtra: string | undefined;
+    let isTopLayer = false;
+    let frozenSourceTime: number | undefined;
 
-        const progress = (this._currentTime - overlapStart) / (overlapEnd - overlapStart);
-
-        if (clip.id === transition.clipAId) {
-          // Clip A fades out
-          opacity *= (1 - progress);
-        } else if (clip.id === transition.clipBId) {
-          // Clip B fades in
-          opacity *= progress;
+    for (const { transition, clipA, clipB, p } of activeOverlap) {
+      if (transition.clipAId !== clip.id && transition.clipBId !== clip.id) continue;
+      const frame = transitionFrameVisual(transition.type, p);
+      if (transition.clipAId === clip.id) {
+        opacityMul *= frame.aOpacity;
+        if (frame.aClipPath) clipPath = frame.aClipPath;
+        if (frame.aExtraTransform) extraTransform = frame.aExtraTransform;
+        if (frame.aOrigin) origin = frame.aOrigin;
+        if (frame.aFilter) filterExtra = frame.aFilter;
+        // 骑缝窗口的前半段 A 正常播放；后半段（交界之后）A 已"演完"→ 冻结尾帧
+        const endA = clipEndTime(clipA);
+        if (this._currentTime >= endA - 0.0005) {
+          frozenSourceTime = clipA.trimStart + clipEffectiveDuration(clipA) * clipA.speed;
         }
-      } else if (transition.type === 'fadeFromBlack' && clip.id === transition.clipAId) {
-        // Fade from black at clip start
-        const fadeEnd = clip.startTime + transition.duration;
-        if (this._currentTime >= clip.startTime && this._currentTime < fadeEnd) {
-          const progress = (this._currentTime - clip.startTime) / transition.duration;
-          opacity *= progress;
-        }
-      } else if (transition.type === 'fadeToBlack' && clip.id === transition.clipAId) {
-        // Fade to black at clip end
-        const clipEnd = clipEndTime(clip);
-        const fadeStart = clipEnd - transition.duration;
-        if (this._currentTime >= fadeStart && this._currentTime < clipEnd) {
-          const progress = (this._currentTime - fadeStart) / transition.duration;
-          opacity *= (1 - progress);
+      } else if (transition.clipBId === clip.id) {
+        opacityMul *= frame.bOpacity;
+        if (frame.bClipPath) clipPath = frame.bClipPath;
+        if (frame.bExtraTransform) extraTransform = frame.bExtraTransform;
+        if (frame.bOrigin) origin = frame.bOrigin;
+        if (frame.bFilter) filterExtra = frame.bFilter;
+        isTopLayer = true;
+        // 骑缝窗口的前半段（交界之前）B 还没开始 → 冻结首帧
+        if (this._currentTime < clipB.startTime - 0.0005) {
+          frozenSourceTime = clipB.trimStart;
         }
       }
     }
 
-    return opacity;
+    // 旧版单边淡入淡出（不参与重叠渲染）
+    if (!this.timeline) return { opacityMul };
+    for (const transition of (this.timeline.transitions ?? [])) {
+      if (transition.clipBId) continue;
+      if (transition.type === 'fadeFromBlack' && transition.clipAId === clip.id) {
+        const fadeEnd = clip.startTime + transition.duration;
+        if (this._currentTime >= clip.startTime && this._currentTime < fadeEnd) {
+          opacityMul *= (this._currentTime - clip.startTime) / transition.duration;
+        }
+      } else if (transition.type === 'fadeToBlack' && transition.clipAId === clip.id) {
+        const clipEnd = clipEndTime(clip);
+        const fadeStart = clipEnd - transition.duration;
+        if (this._currentTime >= fadeStart && this._currentTime < clipEnd) {
+          opacityMul *= 1 - (this._currentTime - fadeStart) / transition.duration;
+        }
+      }
+    }
+
+    return { opacityMul, clipPath, extraTransform, origin, filterExtra, isTopLayer, frozenSourceTime };
+  }
+
+  /** 闪黑/闪白遮罩：盖在所有画面层之上的全屏纯色层（无活跃闪光时隐藏）。 */
+  private updateFlashOverlay(activeOverlap: Array<{ transition: Timeline['transitions'][number]; clipA: Clip; clipB: Clip; p: number }>): void {
+    if (!this.videoContainer) return;
+    let flash: { color: 'black' | 'white'; opacity: number } | null = null;
+    for (const { transition, p } of activeOverlap) {
+      const frame = transitionFrameVisual(transition.type, p);
+      if (frame.flash && (!flash || frame.flash.opacity > flash.opacity)) flash = frame.flash;
+    }
+    let overlay = this.flashOverlay;
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.style.cssText =
+        'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:9000;display:none;';
+      this.videoContainer.appendChild(overlay);
+      this.flashOverlay = overlay;
+    }
+    if (flash) {
+      overlay.style.display = '';
+      overlay.style.background = flash.color;
+      overlay.style.opacity = String(Math.max(0, Math.min(1, flash.opacity)));
+    } else {
+      overlay.style.display = 'none';
+      overlay.style.opacity = '0';
+    }
   }
 
   private pauseAllVideo(): void {
@@ -983,6 +1187,60 @@ export class PlaybackEngine {
     return null;
   }
 
+  /** 播放头前进越过带音效片段的起点 → WebAudio 合成播放一次该音效。 */
+  private maybeFireSoundEffects(prevTime: number, nextTime: number): void {
+    if (!this.timeline || !this._isPlaying || nextTime <= prevTime) return;
+    for (const clip of this.timeline.clips) {
+      if (!clip.soundEffect) continue;
+      if (this.firedSoundEffectClips.has(clip.id)) continue;
+      if (prevTime < clip.startTime && nextTime >= clip.startTime) {
+        this.firedSoundEffectClips.add(clip.id);
+        this.playSoundEffectSynth(findSoundEffect(clip.soundEffect));
+      }
+    }
+    // 倒退重放（loop 回卷）时重新武装
+    if (nextTime < prevTime) this.firedSoundEffectClips.clear();
+  }
+
+  /** 用振荡器/噪声缓冲即时合成音效（与导出 lavfi 同参数近似）。 */
+  private playSoundEffectSynth(preset: SoundEffectPreset | null): void {
+    const ctx = this.ensureAudioContext();
+    if (!ctx || !preset) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(preset.gain, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + preset.duration);
+    gain.connect(ctx.destination);
+    if (preset.wave === 'sine') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = preset.frequency ?? 440;
+      osc.connect(gain);
+      osc.start(now);
+      osc.stop(now + preset.duration);
+    } else {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * preset.duration));
+      const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      // brown/pink/white 粗近似：brown=一阶低通白噪声
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        if (preset.noiseColor === 'brown') {
+          last = (last + 0.02 * white) / 1.02;
+          data[i] = last * 3.5;
+        } else {
+          data[i] = white * (preset.noiseColor === 'pink' ? 0.6 : 0.4);
+        }
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(gain);
+      src.start(now);
+    }
+  }
+
   private syncAudio(): void {
     if (!this.timeline) return;
 
@@ -1020,6 +1278,7 @@ export class PlaybackEngine {
       if (videoEl && entry.asset.type === 'video' && timingMatches) {
         // Use the video element for audio — unmute it and set volume
         this.setMediaElementGain(videoEl, vol, vol === 0);
+        this.applyVoiceFilter(videoEl, entry.clip.voiceMode);
         newVideoElsUsedForAudio.add(poolEntry.clipId);
 
         // Clean up any stale <audio> element for this clip
@@ -1047,15 +1306,21 @@ export class PlaybackEngine {
       }
 
       this.setMediaElementGain(el, vol);
+      this.applyVoiceFilter(el, entry.clip.voiceMode);
       const ready = el.readyState >= 2;
       const driftThreshold = entry.asset.type === 'video'
         ? PlaybackEngine.VIDEO_AUDIO_DRIFT_CORRECTION_SECONDS
         : PlaybackEngine.AUDIO_DRIFT_CORRECTION_SECONDS;
 
       if (this._isPlaying) {
-        el.playbackRate = this._speed * clipSpeed;
-        if (ready && (el.paused || Math.abs(el.currentTime - sourceTime) > driftThreshold)) {
-          el.currentTime = sourceTime;
+        // 剪映"音调"：预览用 playbackRate 近似（内容提前放完；导出走 asetrate 精确）
+        const pitch = Math.max(0.5, Math.min(2, entry.clip.pitch ?? 1));
+        el.playbackRate = this._speed * clipSpeed * pitch;
+        el.preservesPitch = pitch === 1 && (entry.clip.speedMode ?? 'normal') === 'curve';
+        // 漂移基准 = 源位置 × pitch（速率已含 pitch，否则校正会把变速率拽回去打嗝）
+        const pitchSourceTime = entry.clip.trimStart + (this._currentTime - entry.clip.startTime) * clipSpeed * pitch;
+        if (ready && (el.paused || Math.abs(el.currentTime - pitchSourceTime) > driftThreshold)) {
+          el.currentTime = pitchSourceTime;
         }
         if (ready && el.paused) el.play().catch(() => {});
       } else {
@@ -1118,6 +1383,7 @@ export class PlaybackEngine {
   private getActiveClips(): ActiveClipEntry[] {
     if (!this.timeline) return [];
     const clips: ActiveClipEntry[] = [];
+    const pushed = new Set<string>();
     for (const clip of this.timeline.clips) {
       if (this.mutedTrackIds.has(clip.trackId)) continue;
       if (
@@ -1125,7 +1391,25 @@ export class PlaybackEngine {
         this._currentTime < clipEndTime(clip)
       ) {
         const asset = this.assetMap.get(clip.assetId);
-        if (asset) clips.push({ clip, asset });
+        if (asset) {
+          clips.push({ clip, asset });
+          pushed.add(clip.id);
+        }
+      }
+    }
+    // 剪映式骑缝转场：窗口覆盖到的相邻片段即使还没/已经不"活跃"，
+    // 也要在转场期间进入活跃集（交叉淡化需要两段同时可见，边缘用冻结帧）。
+    for (const { transition, clipA, clipB } of this.getActiveOverlapTransitions()) {
+      void transition;
+      for (const c of [clipA, clipB]) {
+        // 只拉画面层进活跃集；音频不参与骑缝提前激活（音频在交界硬切，与剪映一致）
+        if (pushed.has(c.id) || this.mutedTrackIds.has(c.trackId)) continue;
+        if (!this.videoTrackIds.has(c.trackId)) continue;
+        const asset = this.assetMap.get(c.assetId);
+        if (asset) {
+          clips.push({ clip: c, asset });
+          pushed.add(c.id);
+        }
       }
     }
     return clips;
@@ -1143,6 +1427,7 @@ export class PlaybackEngine {
   // --- RAF Tick ---
 
   private tick = (now: number): void => {
+    const prevTime = this._currentTime;
     const dt = ((now - this.lastFrameTime) / 1000) * this._speed;
     this.lastFrameTime = now;
     const duration = this.timeline?.duration ?? 0;
@@ -1163,6 +1448,7 @@ export class PlaybackEngine {
     }
 
     this._currentTime = nextTime;
+    this.maybeFireSoundEffects(prevTime, nextTime);
     this.updateVideoPool();
 
     // Video sync every frame for smooth visuals

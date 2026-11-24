@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { buildTopviewMediaToolRequest, topviewMediaToolDefinitions } from '@/lib/topview/media-tools';
 import { buildTopviewModelRegistry } from '@/lib/topview/model-catalog';

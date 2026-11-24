@@ -4,6 +4,11 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { getFfmpegPath } from '../lib/ffmpeg-paths.js';
+import {
+  SOUND_EFFECT_PRESETS,
+  soundEffectLavfi,
+  type SoundEffectPreset,
+} from '@/lib/editor/sound-effects';
 
 interface ExportSubtitleCue {
   start: number;
@@ -26,6 +31,26 @@ interface ExportParams {
     type: 'video' | 'audio' | 'image';
     fadeIn?: number;
     fadeOut?: number;
+    opacity?: number;
+    temperature?: number;
+    speedMode?: 'normal' | 'curve';
+    voiceMode?: string;
+    cutoutMode?: string;
+    cutoutBgColor?: string;
+    soundEffect?: string;
+    pitch?: number;
+    flipH?: boolean;
+    flipV?: boolean;
+    posX?: number;
+    posY?: number;
+    scale?: number;
+    rotation?: number;
+    animIn?: string;
+    animOut?: string;
+    animDuration?: number;
+    brightness?: number;
+    contrast?: number;
+    saturate?: number;
   }>;
   totalDuration: number;
   subtitles?: ExportSubtitleCue[];
@@ -101,8 +126,26 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
     if (clip.trimStart > 0) {
       args.push('-ss', String(clip.trimStart));
     }
-    args.push('-t', String(clip.duration / (clip.speed || 1)));
+    // clip.duration 是时间线有效时长 D（clipEffectiveDuration）；
+    // N 倍速要消耗的源素材秒数 = D * speed
+    args.push('-t', String(clip.duration * (clip.speed || 1)));
     args.push('-i', clip.inputPath);
+  }
+
+  // 剪映"音效"：额外 lavfi 合成输入（跟随对应片段，导出时 amix 混入）
+  const sfxPresets: Array<{ clipIndex: number; lavfi: string; duration: number }> = [];
+  {
+    videoClips.forEach((clip, i) => {
+      const preset: SoundEffectPreset | undefined = SOUND_EFFECT_PRESETS.find(
+        (p) => p.id === clip.soundEffect,
+      );
+      if (preset) {
+        sfxPresets.push({ clipIndex: i, lavfi: soundEffectLavfi(preset), duration: preset.duration });
+      }
+    });
+    for (const sfx of sfxPresets) {
+      args.push('-f', 'lavfi', '-i', sfx.lavfi);
+    }
   }
 
   // Filter complex for concat
@@ -131,6 +174,80 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       videoFilters.push(`scale=iw*${preset.scale}:ih*${preset.scale}`);
     }
 
+    // 翻转（剪映式画面变换）
+    if (clip.flipH) videoFilters.push('hflip');
+    if (clip.flipV) videoFilters.push('vflip');
+
+    // 剪映式变换：缩放+位置（画面宽高千分比偏移）——缩放≥ 1 用裁剪窗口，<1 用黑底留白
+    {
+      const s = Math.max(0.1, Math.min(10, clip.scale ?? 1));
+      const px = Math.max(-1, Math.min(1, clip.posX ?? 0));
+      const py = Math.max(-1, Math.min(1, clip.posY ?? 0));
+      if (Math.abs(s - 1) > 0.001 || px !== 0 || py !== 0) {
+        videoFilters.push(`scale=trunc(iw*${s.toFixed(4)}/2)*2:trunc(ih*${s.toFixed(4)}/2)*2`);
+        if (s >= 1) {
+          const x = `(iw-iw/${s.toFixed(4)})/2+${px.toFixed(4)}*iw/${s.toFixed(4)}`;
+          const y = `(ih-ih/${s.toFixed(4)})/2+${py.toFixed(4)}*ih/${s.toFixed(4)}`;
+          videoFilters.push(`crop=w='iw/${s.toFixed(4)}':h='ih/${s.toFixed(4)}':x='${x}':y='${y}'`);
+        } else {
+          const padW = `trunc(iw/${s.toFixed(4)}/2)*2`;
+          const padH = `trunc(ih/${s.toFixed(4)}/2)*2`;
+          const x = `(ow-iw)/2-${px.toFixed(4)}*ow`;
+          const y = `(oh-ih)/2-${py.toFixed(4)}*oh`;
+          videoFilters.push(`pad=w='${padW}':h='${padH}':x='${x}':y='${y}':color=black`);
+        }
+      }
+    }
+    // 旋转（画幅不变，角落填黑，与预览一致）
+    {
+      const rot = clip.rotation ?? 0;
+      if (Math.abs(rot) > 0.01) {
+        videoFilters.push(`rotate=${(rot * Math.PI / 180).toFixed(5)}:fillcolor=black`);
+      }
+    }
+    // 剪映式调色（亮度/对比度/饱和度）
+    {
+      const br = clip.brightness ?? 0;
+      const ct = clip.contrast ?? 0;
+      const sa = clip.saturate ?? 0;
+      if (br !== 0 || ct !== 0 || sa !== 0) {
+        videoFilters.push(`eq=brightness=${br.toFixed(3)}:contrast=${(1 + ct).toFixed(3)}:saturation=${(1 + sa).toFixed(3)}`);
+      }
+      // 色温：正值偏暖（红↑蓝↓），负值偏冷（colorbalance 中调）
+      const tp = clip.temperature ?? 0;
+      if (Math.abs(tp) > 0.01) {
+        const d = tp * 0.2;
+        videoFilters.push(`colorbalance=rm=${d.toFixed(3)}:bm=${(-d).toFixed(3)}`);
+      }
+    }
+    // 入场/出场动画：导出按淡化近似（几何运动只在预览渲染，与转场同策略）
+    {
+      const animDur = Math.max(0.1, Math.min(5, clip.animDuration ?? 0.5));
+      if (clip.animIn) videoFilters.push(`fade=t=in:st=0:d=${animDur.toFixed(3)}`);
+      if (clip.animOut) videoFilters.push(`fade=t=out:st=${Math.max(0, segDur - animDur).toFixed(3)}:d=${animDur.toFixed(3)}`);
+    }
+
+    // 不透明度：单轨顺序合成=叠加在黑底上，输出=颜色×不透明度，
+    // 用 colorchannelmixer 直接缩放 RGB（与预览的 opacity 视觉等价）。
+    const opacity = clip.opacity ?? 1;
+    if (opacity < 0.999) {
+      const o = Math.max(0, opacity).toFixed(4);
+      videoFilters.push(`colorchannelmixer=rr=${o}:gg=${o}:bb=${o}`);
+    }
+
+    // 色度抠像：抠掉所选背景色（chromakey），透明处叠黑（单轨近似）
+    if (clip.cutoutMode === 'bg' && clip.cutoutBgColor) {
+      const hex = clip.cutoutBgColor.replace('#', '');
+      videoFilters.push(`chromakey=0x${hex}:0.12:0.05,format=yuva420p,colorchannelmixer=aa=0,format=yuv420p`);
+    }
+    // 混合模式（单轨顺序合成没有"下层"可叠，blend=与黑底混合的等效：滤色≈不变，正片叠底≈压暗）
+    if (clip.mixMode === 'multiply') {
+      videoFilters.push(`curves=all='0/0 0.5/0.25 1/1'`);
+    } else if (clip.mixMode === 'screen') {
+      videoFilters.push(`curves=all='0/0 0.5/0.75 1/1'`);
+    } else if (clip.mixMode === 'overlay') {
+      videoFilters.push(`eq=contrast=1.25`);
+    }
     // FPS
     videoFilters.push(`fps=${fps}`);
 
@@ -142,14 +259,34 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
 
     // Audio processing — images and silent videos won't have audio streams,
     // so generate silence with anullsrc instead of referencing [i:a].
-    const clipDuration = clip.duration / (speed || 1);
+    const clipDuration = clip.duration;
     if (clip.type === 'image') {
       // Images have no audio — generate silence
       filterParts.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${clipDuration.toFixed(4)}[a${i}]`);
     } else {
       const audioFilters: string[] = [];
       if (speed !== 1) {
-        audioFilters.push(`atempo=${speed}`);
+        // 剪映变速：常规=音调随速度（磁带 asetrate），曲线=保音调（atempo）
+        if ((clip.speedMode ?? 'normal') === 'curve') {
+          // atempo 只接受 0.5–2：超出就链式拆两段
+          if (speed > 2) audioFilters.push(`atempo=2,atempo=${(speed / 2).toFixed(4)}`);
+          else if (speed < 0.5) audioFilters.push(`atempo=0.5,atempo=${(speed / 0.5).toFixed(4)}`);
+          else audioFilters.push(`atempo=${speed}`);
+        } else {
+          // 先统一到 48k 再改标称速率，否则源若是 44.1k 会变调比例不准
+          audioFilters.push(`aresample=48000,asetrate=48000*${speed},aresample=48000`);
+        }
+      }
+      // 音调：asetrate 移调 + atempo 补回时长（与预览 playbackRate 近似同源）
+      const pitch = clip.pitch ?? 1;
+      if (Math.abs(pitch - 1) > 0.01) {
+        const pp = Math.max(0.5, Math.min(2, pitch));
+        audioFilters.push(`aresample=48000,asetrate=48000*${pp.toFixed(3)},aresample=48000,atempo=${(1 / pp).toFixed(3)}`);
+      }
+      if (clip.voiceMode === 'keepAmbient') {
+        audioFilters.push(`lowpass=f=500`);
+      } else if (clip.voiceMode === 'isolateVoice') {
+        audioFilters.push(`highpass=f=200,lowpass=f=3400`);
       }
       if (volume !== 1) {
         audioFilters.push(`volume=${volume}`);
@@ -170,6 +307,31 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
   filterParts.push(
     `${vInputs}${aInputs}concat=n=${videoClips.length}:v=1:a=1[outv][outa]`,
   );
+
+  // 音效混入：adelay 定位到片段起点（该片段起点=前面片段时长累计），amix 回主音轨
+  if (sfxPresets.length > 0) {
+    const baseInputCount = videoClips.length;
+    const mixLabels: string[] = ['[outa]'];
+    sfxPresets.forEach((sfx, j) => {
+      const sfxInputIndex = baseInputCount + j;
+      // 该视频片段在成片时间轴的起点 = 前序片段占用的成片时长累计。
+      // clip.duration=有效时长=成片占用，直接累计
+      let startSec = 0;
+      for (let i = 0; i < sfx.clipIndex; i++) {
+        startSec += videoClips[i].duration;
+      }
+      const delayMs = Math.max(0, Math.round(startSec * 1000));
+      // 不 apad：apad 产生无限流会让 amix(duration=longest) 永不结束；
+      // 音效流提前结束时 amix（normalize=0）自动补静音。
+      filterParts.push(
+        `[${sfxInputIndex}:a]adelay=${delayMs}|${delayMs},volume=1.2[a${j}]`,
+      );
+      mixLabels.push(`[a${j}]`);
+    });
+    filterParts.push(
+      `${mixLabels.join('')}amix=inputs=${mixLabels.length}:normalize=0[outm]`,
+    );
+  }
 
   // 字幕烧录：写 ASS（libass 渲染，中文字体+描边），挂在 concat 输出后。
   // ASS 写到输出同目录、滤镜用相对路径 + spawn cwd —— 绕开 Windows 盘符冒号转义坑。
@@ -211,7 +373,7 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
   }
 
   args.push('-filter_complex', filterParts.join(';'));
-  args.push('-map', videoMapLabel, '-map', '[outa]');
+  args.push('-map', videoMapLabel, '-map', sfxPresets.length > 0 ? '[outm]' : '[outa]');
 
   // Encoding settings
   args.push('-c:v', 'libx264', '-crf', String(preset.crf), '-preset', 'fast');

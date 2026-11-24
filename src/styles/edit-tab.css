@@ -4787,3 +4787,369 @@
   .timeline-overview__empty { display: block; padding: 14px 8px; color: var(--text-secondary); font-size: 11px; text-align: center; }
   .timeline-overview:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
+
+/* ---- 剪映式转场角标（新效果类型统一样式 + 选中态） ---- */
+.transition-overlay--fadeThroughBlack,
+.transition-overlay--fadeThroughWhite,
+.transition-overlay--wipeRight,
+.transition-overlay--wipeLeft,
+.transition-overlay--wipeDown,
+.transition-overlay--wipeUp,
+.transition-overlay--circle,
+.transition-overlay--slideFromLeft,
+.transition-overlay--slideFromRight,
+.transition-overlay--zoomIn {
+  background: linear-gradient(90deg, rgba(212,160,84,0.35), rgba(91,143,212,0.35));
+}
+.transition-overlay--selected {
+  background: rgba(91,143,212,0.45);
+  outline: 1.5px solid #7db4ff;
+  outline-offset: -1.5px;
+}
+.transition-overlay__label {
+  font-size: 9px;
+  color: rgba(255,255,255,0.85);
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* ---- 剪映式转场面板（左栏内嵌） ---- */
+.transition-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-base);
+  border-right: 1px solid var(--border-subtle);
+  overflow-y: auto;
+  min-height: 0;
+}
+.transition-panel__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  flex-shrink: 0;
+}
+.transition-panel__title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.transition-panel__target {
+  font-size: 10px;
+  color: var(--text-tertiary);
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.transition-panel__close {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+}
+.transition-panel__close:hover { background: rgba(255,255,255,0.08); color: var(--text-primary); }
+.transition-panel__hint {
+  padding: 10px 12px;
+  font-size: 10px;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+.transition-panel__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px;
+  padding: 10px 12px;
+}
+.tp__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--border-medium);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.tp__cell:hover:not(:disabled) { border-color: rgba(125,180,255,0.6); }
+.tp__cell:disabled { opacity: 0.4; cursor: not-allowed; }
+.tp__cell--active {
+  border-color: #7db4ff;
+  background: rgba(91,143,212,0.12);
+}
+.tp__thumb {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+}
+.tp__thumb-stack { position: absolute; inset: 0; }
+.tp__thumb-a, .tp__thumb-b {
+  position: absolute;
+  inset: 0;
+}
+.tp__thumb-a {
+  background: linear-gradient(135deg, #5a4632 0%, #8a6a42 55%, #3c5a78 100%);
+}
+.tp__thumb-b {
+  background: linear-gradient(315deg, #2d5f4f 0%, #4a8a6a 45%, #6a3c5a 100%);
+}
+.tp__thumb-flash { position: absolute; inset: 0; }
+.tp__label {
+  font-size: 10px;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+.tp__cell--active .tp__label { color: #9cc8ff; }
+.transition-panel__controls {
+  padding: 10px 12px 14px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+.transition-panel__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.transition-panel__label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 32px;
+}
+.transition-panel__slider {
+  flex: 1;
+  height: 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.transition-panel__value {
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 34px;
+  text-align: right;
+  font-family: var(--font-mono);
+}
+.transition-panel__actions { display: flex; gap: 6px; }
+.transition-panel__btn {
+  flex: 1;
+  padding: 5px 10px;
+  border: 1px solid var(--border-medium);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.transition-panel__btn:hover:not(:disabled) { background: rgba(255,255,255,0.06); color: var(--text-primary); }
+.transition-panel__btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.transition-panel__btn--danger { color: var(--error); border-color: rgba(255,107,107,0.35); }
+
+/* ---- 剪映式素材卡片：名称叠在缩略图底部渐变上 ---- */
+.mp__asset-name-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 5px 3px;
+  font-size: 9px;
+  line-height: 1.25;
+  color: rgba(255,255,255,0.92);
+  background: linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.72) 60%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+.mp__asset-item { padding: 2px; }
+.mp__asset-thumb-wrap { border-radius: 4px; }
+/* 名称移入叠层后，重命名输入框浮在缩略图上 */
+.mp__asset-item > .mp__rename-input {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  z-index: 3;
+}
+/* 时长角标让位给底部名称叠层（剪映：时长在右上） */
+.mp__asset-duration { top: 3px; bottom: auto; }
+.mp__asset-transcript-badge, .mp__asset-vision-badge { bottom: 18px; }
+/* 转场面板占据与左栏相同的网格位置 */
+.edit-tab[data-panel-mode="full"] > .transition-panel,
+.edit-tab[data-panel-mode="compact"] > .transition-panel {
+  grid-column: 1;
+  grid-row: 1 / -1;
+}
+
+
+/* ---- 剪映式右上角面板（基础/转场 tab） ---- */
+.inspector-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-base);
+  border-left: 1px solid var(--border-subtle);
+  min-height: 0;
+  overflow: hidden;
+}
+.inspector-panel__tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  flex-shrink: 0;
+}
+.inspector-panel__tab {
+  padding: 5px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.inspector-panel__tab:hover { color: var(--text-primary); }
+.inspector-panel__tab--active {
+  color: #fff;
+  border-bottom-color: var(--accent);
+}
+.inspector-panel > .clip-properties-panel,
+.inspector-panel > .transition-panel {
+  flex: 1;
+  min-height: 0;
+  border-left: none;
+  border-right: none;
+}
+/* inspector-panel 占据原 clip-properties-panel 的网格位置 */
+.edit-tab[data-panel-mode="full"] > .inspector-panel { grid-row: 1 / 3; }
+.edit-tab[data-panel-mode="compact"] > .inspector-panel { grid-row: 1; grid-column: 5; }
+
+
+/* ---- 右上角面板：规划中占位页 ---- */
+.inspector-panel__placeholder {
+  padding: 18px 14px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.7;
+}
+.inspector-panel__placeholder-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.inspector-panel__placeholder p { margin: 0 0 8px; }
+.inspector-panel__placeholder-hint { font-size: 10px; opacity: 0.8; }
+
+/* ---- 动画预设按钮网格 ---- */
+.clip-properties-panel__anim-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.clip-properties-panel__anim-btn {
+  padding: 6px 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.clip-properties-panel__anim-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.clip-properties-panel__anim-btn--active {
+  color: #fff;
+  background: rgba(76, 139, 245, 0.35);
+  border-color: rgba(76, 139, 245, 0.8);
+}
+
+/* ---- 剪映式数值输入框（滑杆右侧） ---- */
+.clip-properties-panel__numwrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.clip-properties-panel__num {
+  width: 52px;
+  padding: 3px 4px;
+  font-size: 11px;
+  text-align: right;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  border-radius: 4px;
+  outline: none;
+}
+.clip-properties-panel__num:focus {
+  border-color: rgba(76, 139, 245, 0.8);
+  background: rgba(255, 255, 255, 0.1);
+}
+.clip-properties-panel__num::-webkit-outer-spin-button,
+.clip-properties-panel__num::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.clip-properties-panel__unit {
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+/* ---- 转场分组 tab（剪映转场面板分类） ---- */
+.transition-panel__cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 10px 8px;
+}
+.tp__cat {
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+}
+.tp__cat:hover { color: #fff; border-color: rgba(255, 255, 255, 0.3); }
+.tp__cat--active {
+  background: #4a7dff;
+  border-color: #4a7dff;
+  color: #fff;
+}
+.clip-properties-panel__check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.75);
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+/* ---- 剪映式菱形关键帧按钮 ---- */
+.clip-properties-panel__kf-diamond {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 3px;
+  flex: none;
+}
+.clip-properties-panel__kf-diamond:hover { color: rgba(255, 255, 255, 0.8); }
+.clip-properties-panel__kf-diamond--active { color: #ffd23e; }

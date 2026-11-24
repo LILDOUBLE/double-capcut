@@ -456,7 +456,7 @@ async function runJob(job) {
         result = await generateProxy(job);
         break;
       case "sync_compute_offset": {
-        const { computeSyncOffset } = await import("./audio-sync-DgsPyiU0.js");
+        const { computeSyncOffset } = await import("./audio-sync-je4uZGZ0.js");
         result = await computeSyncOffset(
           job.sourceFilePath,
           job.targetFilePath,
@@ -467,7 +467,7 @@ async function runJob(job) {
         break;
       }
       case "sync_batch_match": {
-        const { computeBatchMatch } = await import("./audio-sync-DgsPyiU0.js");
+        const { computeBatchMatch } = await import("./audio-sync-je4uZGZ0.js");
         result = await computeBatchMatch(
           job.videoAssets,
           job.audioAssets,

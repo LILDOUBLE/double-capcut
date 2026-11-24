@@ -88,6 +88,27 @@ export interface ClipRow {
   linked_clip_id: string | null;
   created_at: string;
   fade_in?: number;
+  pos_x?: number;
+  pos_y?: number;
+  scale?: number;
+  rotation?: number;
+  anim_in?: string | null;
+  anim_out?: string | null;
+  anim_duration?: number;
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  temperature?: number;
+  mix_mode?: string | null;
+  mask_type?: string | null;
+  mask_feather?: number;
+  mask_invert?: number;
+  speed_mode?: string | null;
+  voice_mode?: string | null;
+  cutout_mode?: string | null;
+  cutout_bg_color?: string | null;
+  sound_effect?: string | null;
+  pitch?: number;
   fade_out?: number;
 }
 
@@ -189,7 +210,7 @@ const VALID_COLUMNS: Record<string, Set<string>> = {
   media_folders: new Set(['project_id', 'name', 'parent_id', 'created_at']),
   timelines: new Set(['project_id', 'name', 'duration', 'created_at', 'subtitles']),
   tracks: new Set(['timeline_id', 'name', 'kind', 'color', 'muted', 'solo', 'locked', 'visible', 'volume', 'sort_order']),
-  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out']),
+  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out', 'pos_x', 'pos_y', 'scale', 'rotation', 'anim_in', 'anim_out', 'anim_duration', 'brightness', 'contrast', 'saturate', 'temperature', 'mix_mode', 'mask_type', 'mask_feather', 'mask_invert', 'speed_mode', 'voice_mode', 'cutout_mode', 'cutout_bg_color', 'sound_effect', 'pitch']),
   keyframes: new Set(['clip_id', 'time', 'property', 'value']),
   transitions: new Set(['timeline_id', 'type', 'duration', 'clip_a_id', 'clip_b_id']),
   elements: new Set(['project_id', 'name', 'type', 'description', 'images', 'created_at', 'updated_at']),
@@ -453,8 +474,12 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
     `INSERT INTO clips
        (id, timeline_id, track_id, asset_id, name, start_time, duration,
         trim_start, trim_end, speed, opacity, volume, flip_h, flip_v,
-        linked_clip_id, created_at, fade_in, fade_out)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        linked_clip_id, created_at, fade_in, fade_out,
+        pos_x, pos_y, scale, rotation, anim_in, anim_out, anim_duration,
+        brightness, contrast, saturate, temperature, mix_mode, mask_type,
+        mask_feather, mask_invert, speed_mode, voice_mode, cutout_mode,
+        cutout_bg_color, sound_effect, pitch)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        timeline_id    = excluded.timeline_id,
        track_id       = excluded.track_id,
@@ -471,7 +496,28 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
        flip_v         = excluded.flip_v,
        linked_clip_id = excluded.linked_clip_id,
        fade_in        = excluded.fade_in,
-       fade_out       = excluded.fade_out`,
+       fade_out       = excluded.fade_out,
+       pos_x          = excluded.pos_x,
+       pos_y          = excluded.pos_y,
+       scale          = excluded.scale,
+       rotation       = excluded.rotation,
+       anim_in        = excluded.anim_in,
+       anim_out       = excluded.anim_out,
+       anim_duration  = excluded.anim_duration,
+       brightness     = excluded.brightness,
+       contrast       = excluded.contrast,
+       saturate       = excluded.saturate,
+       temperature    = excluded.temperature,
+       mix_mode       = excluded.mix_mode,
+       mask_type      = excluded.mask_type,
+       mask_feather   = excluded.mask_feather,
+       mask_invert    = excluded.mask_invert,
+       speed_mode     = excluded.speed_mode,
+       voice_mode     = excluded.voice_mode,
+       cutout_mode    = excluded.cutout_mode,
+       cutout_bg_color = excluded.cutout_bg_color,
+       sound_effect   = excluded.sound_effect,
+       pitch          = excluded.pitch`,
     [
       row.id,
       row.timeline_id,
@@ -491,6 +537,27 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
       row.created_at,
       row.fade_in ?? 0,
       row.fade_out ?? 0,
+      row.pos_x ?? 0,
+      row.pos_y ?? 0,
+      row.scale ?? 1,
+      row.rotation ?? 0,
+      row.anim_in ?? null,
+      row.anim_out ?? null,
+      row.anim_duration ?? 0.5,
+      row.brightness ?? 0,
+      row.contrast ?? 0,
+      row.saturate ?? 0,
+      row.temperature ?? 0,
+      row.mix_mode ?? null,
+      row.mask_type ?? null,
+      row.mask_feather ?? 0,
+      row.mask_invert ?? 0,
+      row.speed_mode ?? null,
+      row.voice_mode ?? null,
+      row.cutout_mode ?? null,
+      row.cutout_bg_color ?? null,
+      row.sound_effect ?? null,
+      row.pitch ?? 1,
     ],
   );
 }

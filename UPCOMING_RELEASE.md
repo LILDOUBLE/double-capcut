@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** September 3, 2026
+> **Last updated:** November 24, 2026
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -22,6 +22,45 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 ---
 
 ## New Features
+
+### 剪辑页：转场入口 + 剪映式检查器 **(in progress)**
+
+- 工具栏「转场」按钮改为打开**剪映式转场面板**（左栏内嵌替换素材库）：11 种效果网格（叠化/闪黑/闪白/四向擦除/圆形/双向推入/放大）+ 时长滑块 + 「应用到全部」+「删除转场」；点轨道上的转场角标选中并编辑它
+- 转场按剪映**涟漪语义**：新建/改时长时交界之后的全部内容整体移动（时间线缩短/增长，不留空隙）；不要求两侧有裁剩素材（时长自动钳到可见时长 40%）；内核新增 `applyDissolveBetween/setTransitionDuration/applyTransitionToAll/resolveTransitionJunction`
+- 播放引擎支持重叠转场全家桶：闪黑/闪白走全屏闪光遮罩，擦除/圆形走 CSS clip-path，推入走 translateX，放大走 scale；进入方 B 层自动提层
+- 修复 `removeTransition`：删除溶解转场时 clipB 弹回原位，不再留下永久重叠
+- 素材库卡片剪映化：缩略图默认更大（96px），文件名叠在缩略图底部渐变上，类型徽标中文化（视频/音频/图片/时间线），片段计数中文化
+- 页面格局剪映化：默认布局改为**时间轴通长**（素材栏只占上半区，存档自动迁移）；**右上角面板固定常驻**，带剪映式六 tab：画面 / 动画 / 转场 / 调色 / 音频 / AI
+- 「画面」tab 做实：位置X/Y、缩放、旋转、不透明度、翻转（双击滑杆重置）；「动画」tab 做实：入场 9 款/出场 8 款预设+动画时长（渐显/放大/缩小/四向滑入滑出/旋转/弹入），预览全效果、导出按淡化近似；「调色」tab 新增：亮度/对比度/饱和度（预览 CSS filter，导出 ffmpeg eq）；「AI」仍为占位
+- 布局比例对齐剪映：默认左栏 300px、右栏 330px、预览/时间轴分割 0.52；拖动范围左/右栏 260–420px、上下分割 0.35–0.75（剪映专业版 1080p 默认布局量级）
+- 新片段属性持久化到项目数据库（clips 表 +10 列自动迁移：pos_x/pos_y/scale/rotation/anim_in/anim_out/anim_duration/brightness/contrast/saturate）
+- 检查器参数行剪映化：滑杆右侧改为**可直接键入的数值框**（回车/失焦生效，自动 clamp，带单位 x/%/°/s；音量改剪映式百分比；双击整行重置）
+- **测试套件全面修复（100% 绿）**：全量 217 文件 / 1735 用例通过（修前 219 失败）。根因：① shell 带 NODE_ENV=production 使 React 加载 production 构建缺 act()，测试环境钉死 NODE_ENV=test；② Windows 平台断言（chmod 0600、/tmp 路径、file:// URL 形态）；③ Vitest 4 已移除 environmentMatchGlobs 一直没生效，改为 @vitest-environment pragma；④ MCP viewer 构建产物不同步，npm run build:mcp 重新生成。
+- **audio-sync worker 死循环 bug（生产代码）**：crossCorrelatePcm 的 coarseStep/fineStep 用 floor(sampleRate×0.01) 在低采样率下为 0，for 步进 0 永久挂起（音频同步 worker 卡死）。已 Math.max(1,…) 修复并有测试覆盖。
+- **local-media:// Windows 解析 bug（生产代码）**：resolveLocalSourcePath 前缀判定写成 'local-media://file/'，Windows 路径 local-media://fileC:\… 永不命中，AI 素材引用解析失败；同时 file:// 分支改用 fileURLToPath。
+- **导出变速时长 bug 修复（自查发现）**：payload 里 clip.duration 是时间线有效时长，导出输入却按 `duration/speed` 裁剪再 setpts 加速，导致 2x 片段只导出 1/4 时长（2x 片段成片 0.97s 而非 2s）。已改为按 `duration*speed` 消耗源素材（真 ffmpeg 实测 2x 段精确 2.00s）。磁带变速/移调滤镜先统一 aresample=48000 再 asetrate，44.1k 源不再变调不准。
+- **新增自检测试** `tests/lib/editor/clip-features.test.ts`（20 例）：变换关键帧插值、pitch/rotation/scale clamp、字段清理、音效库、DB 往返、动画视觉。
+- **剪映功能查缺补漏全部落地（第八批，"都检查一遍，都放进去，不要留着不做"）**：
+  - **变换关键帧**：位置X/Y、缩放、旋转、不透明度、音量全部支持菱形◆一键加关键帧（剪映同款按钮），预览按关键帧插值动画；关键帧列表显示属性名
+  - **变速双模式**：常规（音调随速度，磁带效应）/ 曲线·保音调（预览 preservesPitch，导出 asetrate vs atempo 链）
+  - **语音分离**：保留环境音 / 仅保留人声（预览 WebAudio 滤波链近似，导出 lowpass/highpass+lowpass；剪映真人声分离是 AI，UI 已注明）
+  - **音调**滑杆 0.5–2x（预览 playbackRate 近似，导出 asetrate+atempo 精确）
+  - **音效** 10 款（亲吻/拳击/点击/鼠标/相机/开门/呼啸/叮/爆炸/玻璃）：预览 WebAudio 即时合成、片段起点触发；导出 lavfi 合成源 + adelay 定位 + amix 混入（ffmpeg 全链路实测通过）
+  - **抠像**：智能抠像（预览增强近似）+ 色度抠像（选背景色；预览 CSS 色底，导出 chromakey 实测通过）
+  - Clip 新字段 speedMode/voiceMode/cutoutMode/cutoutBgColor/soundEffect/pitch 全链路持久化（DB 迁移，upsert 现 39 列）
+  - 诚实边界：真实 AI 人声分离/逐帧抠像/文本朗读（需 ElevenLabs key）未接模型，UI 明示"近似/规划中"，不留假按钮
+- **剪映功能整体搬入（第七批，"把开源剪映的功能都放进来"）**：
+  - 转场库 11 → **31 款剪映真名效果**，按剪映分组（基础/擦除/滑动/运镜/幻灯片/遮罩/特效）+ 分组筛选 tab：新增模糊叠化、色彩溶解、横/竖向拉幕、上/下滑动、推近、拉远、旋焦、翻页、立方体、压缩、弹跳、分割、星星、爱心、撕纸、故障、快门、动感模糊、扫光（全部 CSS clip-path/transform/filter 可实现子集；剪映全库 1137 款需 shader）
+  - **混合模式 10 款**（正片叠底/柔光/滤色/叠加…与 pycapcut mix_mode_meta 同款，预览=CSS mix-blend-mode）——画面页新增
+  - **蒙版 6 款**（线性/镜面/圆形/矩形/爱心/星形 + 内缩/羽化滑杆 + 反选，预览=CSS mask/clip-path 近似）——画面页新增
+  - **色温**滑杆（调色页；预览 sepia+hue-rotate 近似，导出 colorbalance）
+  - 入场动画 9→16 款、出场 8→12 款（剪映真名：向上滑动/模糊渐显/螺旋飞入/左右抖动/下沉消失…，动画库新增 blurPx）
+  - Clip 新字段 temperature/mixMode/maskType/maskFeather/maskInvert 全链路持久化（DB 5 列迁移+converters+导出参数）
+- **转场内核改为剪映真实模型（重大）**：经 pycapcut（直接读写剪映 draft 的工程实现）实证——剪映转场只是片段上的一个属性，**添加/删除/改时长都不移动任何片段，时间线总长不变**。彻底移除自造"涟漪"语义：B 不再左移、时间线不再缩短，从根上消灭"转场导致音频错位"。预览中转场窗口**骑在交界上居中**（前半吃 A 尾、后半吃 B 头），窗口超出单段的画用冻结帧补（= 剪映的补重复帧）；转场块 UI 同样骑缝居中。时长上限改为剪映官方规则：较短片段可见时长的一半。旧"涟漪存档"自动识别并按旧语义回弹，不会留重叠
+- **转场焦点改为剪映"添加到轨道"规则**：选中一个片段时，播放头在其前半段=把转场加到它的**头部交界**，后半段=**尾部交界**（旧逻辑永远优先尾部，导致"加的不是我选的那段"）；点选视频连带联动音频不再被误判为"选中两个片段"；单侧无紧邻片段时自动回退另一侧
+- **修复转场删除后音频永久错位**：removeTransition 从"只弹 clipB"改为全轨涟漪回位（任何重叠式转场类型都回弹，非仅叠化），联动音频 snap 保险；添加/改时长时自动切分跨交界的长音频（BGM），其后半段随涟漪移动不再掉队
+- 检查器面板全中文 + 剪映式分组（变速/声音/画面/关键帧）：视频片段现可调音量（dB 显示）与淡入/淡出时长；音量调整自动传播给联动音频片段（剪映语义：在视频上调音量=调它的声音）
+- 导出渲染补齐：片段不透明度（colorchannelmixer）与水平/垂直翻转（hflip/vflip）现在体现在导出成片里，之前只有预览生效
 
 ### Studio: Edit video mode **(in progress)**
 

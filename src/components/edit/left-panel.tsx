@@ -251,7 +251,7 @@ export function LeftPanel({
   // --- State ---
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [typeFilter, setTypeFilter] = useState<'all' | 'video' | 'audio' | 'image'>('all');
-  const [thumbScale, setThumbScale] = useState(100 / 70);
+  const [thumbScale, setThumbScale] = useState(1);
   const [sortBy, setSortBy] = useState<SortBy>('date');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
@@ -344,7 +344,7 @@ export function LeftPanel({
   }, [mediaFolders, currentFolderId]);
 
   // Grid size from zoom slider
-  const baseThumbSize = 70;
+  const baseThumbSize = 96;
   const thumbSize = Math.round(baseThumbSize * thumbScale);
   const gridMinWidth = `${thumbSize}px`;
 
@@ -1059,13 +1059,16 @@ export function LeftPanel({
           {asset.type === 'video' && asset.duration != null && (
             <span className="mp__asset-duration">{formatDuration(asset.duration)}</span>
           )}
+          {renamingId !== asset.id && (
+            <span className="mp__asset-name-overlay" title={asset.name}>{asset.name}</span>
+          )}
           {isAssetProcessing(asset) && (
             <div className="mp__asset-processing" title="Processing media...">
               <span className="mp__asset-processing-dot" />
               <span className="mp__asset-processing-label">Processing</span>
             </div>
           )}
-          <div className="mp__asset-type-badge">{asset.type.charAt(0).toUpperCase()}</div>
+          <div className="mp__asset-type-badge">{({ video: '视频', audio: '音频', image: '图片' } as Record<string, string>)[asset.type] ?? asset.type}</div>
           {asset.status === 'offline' && (
             <div className="mp__asset-offline" title="File not found — source file has been moved or deleted">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FF6B6B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1102,9 +1105,7 @@ export function LeftPanel({
             autoFocus
             onClick={(e) => e.stopPropagation()}
           />
-        ) : (
-          <span className="mp__asset-name">{asset.name}</span>
-        )}
+        ) : null}
       </div>
     );
   };
@@ -1284,10 +1285,10 @@ export function LeftPanel({
               <line x1="8" y1="13" x2="8" y2="17" /><line x1="14" y1="13" x2="14" y2="17" />
             </svg>
           </div>
-          <div className="mp__asset-type-badge">TL</div>
+          <div className="mp__asset-type-badge">时间线</div>
         </div>
         <span className="mp__asset-name">{tl.name}</span>
-        <span className="mp__timeline-clip-count">{clipCount} clip{clipCount !== 1 ? 's' : ''}</span>
+        <span className="mp__timeline-clip-count">{clipCount} 个片段</span>
       </div>
     );
   };

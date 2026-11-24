@@ -26,10 +26,10 @@ describe('Desktop canvas image fallback', () => {
   it('rejects missing, oversized and non-image sources', async () => {
     await expect(canvasImagePreview('data:text/plain,private')).rejects.toThrow('Unsupported');
     mocks.stat.mockResolvedValueOnce({ size: 33 * 1024 * 1024, isFile: () => true });
-    await expect(canvasImagePreview('file:///tmp/huge.png')).rejects.toThrow('too large');
+    await expect(canvasImagePreview('local-media://file/tmp/huge.png')).rejects.toThrow('too large');
     expect(mocks.read).not.toHaveBeenCalled();
     mocks.decode.mockReturnValueOnce({ isEmpty: () => true });
-    await expect(canvasImagePreview('file:///tmp/text.txt')).rejects.toThrow('not a readable image');
+    await expect(canvasImagePreview('local-media://file/tmp/text.txt')).rejects.toThrow('not a readable image');
     mocks.fetch.mockResolvedValueOnce(new Response('missing', { status: 404 }));
     await expect(canvasImagePreview('https://media.example/missing')).rejects.toThrow('unavailable');
   });

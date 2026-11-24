@@ -47,6 +47,42 @@ export interface Clip {
   volume: number;         // 0–2, default 1 (1 = unity, >1 = boost)
   flipH: boolean;
   flipV: boolean;
+  /** 变换：位置为画面宽高千分比偏移（剪映式位置 X/Y），缩放 0.1–10，旋转度数 */
+  posX?: number;
+  posY?: number;
+  scale?: number;
+  rotation?: number;
+  /** 剪映式入场/出场动画（预设 id，见 clip-animation.ts） */
+  animIn?: string;
+  animOut?: string;
+  /** 动画时长（秒，入场出场共用，默认 0.5） */
+  animDuration?: number;
+  /** 调色 */
+  brightness?: number;  // -1..1, 0
+  contrast?: number;    // -1..1, 0
+  saturate?: number;    // -1..1, 0
+  /** 暖冷色温（-1..1，预览 sepia+hue-rotate 近似，导出 colorbalance） */
+  temperature?: number;
+  /** 剪映混合模式（见 transition-render.ts MIX_MODES；预览=CSS mix-blend-mode） */
+  mixMode?: string;
+  /** 剪映蒙版（见 transition-render.ts MASK_TYPES；预览=CSS clip-path/mask 近似） */
+  maskType?: string;
+  /** 蒙版内缩/羽化（0–50%，默认 0） */
+  maskFeather?: number;
+  /** 蒙版反选 */
+  maskInvert?: boolean;
+  /** 变速模式：normal=常规(画面+声音同速)；curve=曲线变速(画面变速、声音保持原调) */
+  speedMode?: 'normal' | 'curve';
+  /** 音频分离：none=关；keepAmbient=保留环境音(去人声)；isolateVoice=仅保留人声 */
+  voiceMode?: 'none' | 'keepAmbient' | 'isolateVoice';
+  /** 抠像：none=关；auto=智能抠像(主体)；bg=自定义背景 */
+  cutoutMode?: 'none' | 'auto' | 'bg';
+  /** 抠像背景色（cutoutMode='bg' 时填充，#rrggbb） */
+  cutoutBgColor?: string;
+  /** 音效（剪映"音效"面板）：预设 id，空=无 */
+  soundEffect?: string;
+  /** 音频播放速度/音调（0.5–2，1=原调；preview=playbackRate，export=asetrate） */
+  pitch?: number;
   keyframes: Keyframe[];
   linkedClipIds?: string[];  // linked video↔audio pairs (supports multiple linked clips)
   fadeIn?: number;   // 剪映式淡入时长（秒，作用于片段开头；视频=透明度、音频=音量）
@@ -54,14 +90,52 @@ export interface Clip {
 }
 
 export interface Keyframe {
-  time: number;       // relative to clip's visible window (0 = first visible frame)
-  property: 'opacity' | 'volume';
+  time: number;       // relative to clip's visible window (0 = 可见窗口首帧)
+  property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation';
   value: number;
 }
 
+/** 转场效果类型：dissolve=叠化；fadeThrough*=闪黑/闪白；wipe*=擦除；circle=圆形；slideFrom*=平移；zoomIn=放大。
+ *  fadeToBlack/fadeFromBlack 是旧版单边淡入淡出（保留兼容，无 UI 入口）。 */
+export type TransitionType =
+  | 'dissolve'
+  | 'blurDissolve'
+  | 'colorDissolve'
+  | 'fadeThroughBlack'
+  | 'fadeThroughWhite'
+  | 'curtainHorizontal'
+  | 'curtainVertical'
+  | 'wipeRight'
+  | 'wipeLeft'
+  | 'wipeDown'
+  | 'wipeUp'
+  | 'slideFromLeft'
+  | 'slideFromRight'
+  | 'slideFromUp'
+  | 'slideFromDown'
+  | 'pushIn'
+  | 'pullOut'
+  | 'swirl'
+  | 'pageTurn'
+  | 'cube'
+  | 'compress'
+  | 'bounce'
+  | 'split'
+  | 'circle'
+  | 'star'
+  | 'heart'
+  | 'paperTear'
+  | 'glitch'
+  | 'shutter'
+  | 'motionBlur'
+  | 'lightSweep'
+  | 'zoomIn'
+  | 'fadeToBlack'
+  | 'fadeFromBlack';
+
 export interface Transition {
   id: string;
-  type: 'dissolve' | 'fadeToBlack' | 'fadeFromBlack';
+  type: TransitionType;
   duration: number;
   clipAId: string;
   clipBId?: string;   // undefined for fades (single-clip)
@@ -115,12 +189,22 @@ export interface EditorLayout {
   inspectorVisible: boolean;
 }
 
+// 剪映齐齐：默认比例参照剪映专业版 1920×1080 默认布局——左上素材栏约 300px，右上属性面板约 330px，
+// 预览/时间轴上下分割约 0.52；拖动范围同步放宽（左 260–420 / 右 260–420 / 上下 0.35–0.75）。
 export const DEFAULT_EDITOR_LAYOUT: EditorLayout = {
-  leftPanelWidth: 240,
-  leftPanelMode: 'full',
-  viewerTimelineSplit: 0.55,
+  leftPanelWidth: 300,
+  leftPanelMode: 'compact',
+  viewerTimelineSplit: 0.52,
   sourceTimelineSplit: 0.5,
   sourceViewerVisible: false,
-  rightPanelWidth: 280,
+  rightPanelWidth: 330,
   inspectorVisible: false,
+};
+
+/** 面板拖拽范围（与剪映可拖拽比例对齐） */
+export const EDITOR_LAYOUT_LIMITS = {
+  leftPanelWidth: [260, 420] as const,
+  rightPanelWidth: [260, 420] as const,
+  viewerTimelineSplit: [0.35, 0.75] as const,
+  sourceTimelineSplit: [0.2, 0.8] as const,
 };
