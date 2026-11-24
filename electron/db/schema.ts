@@ -90,14 +90,14 @@ CREATE TABLE IF NOT EXISTS keyframes (
   id       TEXT PRIMARY KEY,
   clip_id  TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
   time     REAL NOT NULL,
-  property TEXT NOT NULL CHECK(property IN ('opacity', 'volume')),
+  property TEXT NOT NULL,
   value    REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS transitions (
   id          TEXT PRIMARY KEY,
   timeline_id TEXT NOT NULL REFERENCES timelines(id) ON DELETE CASCADE,
-  type        TEXT NOT NULL CHECK(type IN ('dissolve', 'fadeToBlack', 'fadeFromBlack')),
+  type        TEXT NOT NULL,
   duration    REAL NOT NULL,
   clip_a_id   TEXT,
   clip_b_id   TEXT

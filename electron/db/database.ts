@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { SCHEMA_SQL, INDEXES_SQL } from './schema.js';
+import { migrateLegacyConstraints } from './legacy-migration.js';
 
 // ---------------------------------------------------------------------------
 // Helper exports
@@ -107,6 +108,17 @@ export class ProjectDatabase {
         this.db.exec(ddl);
       } catch { /* column already exists */ }
     }
+    this.rebuildLegacyConstraintTables()
+  }
+
+  /**
+   * Old databases carry legacy CHECK constraints on keyframes.property
+   * (only opacity/volume) and transitions.type (only 3 dissolve-era types).
+   * CREATE TABLE IF NOT EXISTS cannot fix an existing table, so detect the
+   * stale CHECK via sqlite_master and rebuild the table without it.
+   */
+  private rebuildLegacyConstraintTables(): void {
+    migrateLegacyConstraints(this.db, INDEXES_SQL)
   }
 
   /**
