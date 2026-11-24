@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 24, 2026
+> **Last updated:** November 25, 2026
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -11,6 +11,13 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - 播放中播放头自动跟随：跑出视口即滚动到视口中央（OpenCut handlePlaybackUpdate 同款语义）
 - 拖片段/修剪柄接近视口左右边缘自动横向滚动（OpenCut use-edge-auto-scroll 同款：边缘 100px 内按距离加速，最高 15px/帧）
 - 拖拽片段"浮起"反馈：dragging 态半透明+阴影+上浮，多选整组一起浮起（React state 传递，跨轨 remount 不丢）
+
+## 第九批 9A：缓动曲线 / 声像 / 自动闪避 **(in progress)**
+- 关键帧缓动曲线库 `src/lib/editor/easing.ts`：20+ 曲线中文标签（线性/二次/三次/四次/正弦/指数/回弹/ elastic 等 In/Out/InOut），剪映语义=easing 挂在"到达下一关键帧"段上；检查器关键帧列表逐条缓动下拉；`setKeyframeEasing` 操作；旧数据无 easing 保持线性兼容
+- 声像 Panning：`Clip.pan`（-1 左 / 1 右），预览 StereoPannerNode 统一输出拓扑（reconnectToOutput，语音滤镜不绕过）；音频页声像滑杆（左/中/右）；导出 `aformat=channel_layouts=stereo,pan=stereo|c0=k*c0|c1=k*c1`（实测 pan=0.75 → 左 -36.1dB / 右 -24.1dB；ffmpeg pan 系数必须在前、单声道素材必须先转立体声）
+- 自动闪避 Ducking：`Track.ducking`（轨道头「闪」=本轨为音乐，对话有声时自动压低）+ `Track.isDuckTarget`（「话」=对话目标轨）；预览引擎按目标轨有声区间平滑压低；导出侧多轨混音 ducking 后续批补
+- DB 新列迁移：`keyframes.easing`、`clips.pan`、`tracks.ducking`、`tracks.is_duck_target`（ALTER + legacy 重建列名按 DDL 过滤，PRAGMA 不再 prepare）
+- 测试：新增 `tests/lib/editor/easing-ducking.test.ts`（端点收敛/方向性/段语义/旧数据兼容）；`KeyframeRow.property` 放宽为 string；tsc 干净，tests/lib/editor + tests/electron/db 164 passed
 
 ## Highlights
 

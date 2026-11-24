@@ -31,6 +31,8 @@ interface TrackRowProps {
   onToggleMute: (trackId: string) => void;
   onToggleSolo: (trackId: string) => void;
   onToggleVisible?: (trackId: string) => void;
+  onToggleDucking?: (trackId: string) => void;
+  onToggleDuckTarget?: (trackId: string) => void;
   /** 剪映式：最底部主视频轨显示「主轨」标签 */
   isMainTrack?: boolean;
   onSetTrackColor: (trackId: string, color: string | undefined) => void;
@@ -81,6 +83,8 @@ export const TrackRow = memo(function TrackRow({
   onToggleMute,
   onToggleSolo,
   onToggleVisible,
+  onToggleDucking,
+  onToggleDuckTarget,
   isMainTrack,
   onSetTrackColor,
   onDeleteEmptyTracks,
@@ -322,6 +326,28 @@ export const TrackRow = memo(function TrackRow({
                 )}
               </svg>
             </button>
+            {onToggleDucking && (
+              <button
+                type="button"
+                className={`track-row__duck-btn${track.ducking ? ' track-row__duck-btn--active' : ''}`}
+                title="自动闪避：本轨（音乐）在对话轨有声时自动压低音量"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); onToggleDucking(track.id); }}
+              >
+                闪
+              </button>
+            )}
+            {onToggleDuckTarget && (
+              <button
+                type="button"
+                className={`track-row__duck-btn track-row__talk-btn${track.isDuckTarget ? ' track-row__duck-btn--active' : ''}`}
+                title="对话轨：标记本轨为人声/对话，触发其它开启闪避的轨自动压低"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); onToggleDuckTarget(track.id); }}
+              >
+                话
+              </button>
+            )}
           </div>
         </div>
       </div>

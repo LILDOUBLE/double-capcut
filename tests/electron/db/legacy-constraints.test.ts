@@ -95,7 +95,7 @@ describe('migrateLegacyConstraints', () => {
     expect(() =>
       db.exec(`INSERT INTO transitions VALUES ('t2','tl1','flashWhite',0.5,'a','b')`),
     ).not.toThrow()
-    expect(() => db.exec(`INSERT INTO keyframes VALUES ('k2','c1',2,'posX',120)`)).not.toThrow()
+    expect(() => db.exec(`INSERT INTO keyframes VALUES ('k2','c1',2,'posX',120,'quadOut')`)).not.toThrow()
   })
 
   it('re-applies indexes after rebuilding', () => {

@@ -67,6 +67,8 @@ export interface TrackRow {
   locked: number;
   visible: number;
   volume: number;
+  ducking?: number;
+  is_duck_target?: number;
   sort_order: number;
 }
 
@@ -109,6 +111,7 @@ export interface ClipRow {
   cutout_bg_color?: string | null;
   sound_effect?: string | null;
   pitch?: number;
+  pan?: number;
   fade_out?: number;
 }
 
@@ -116,8 +119,9 @@ export interface KeyframeRow {
   id: string;
   clip_id: string;
   time: number;
-  property: 'opacity' | 'volume';
+  property: string;
   value: number;
+  easing?: string | null;
 }
 
 export interface TransitionRow {
@@ -209,9 +213,9 @@ const VALID_COLUMNS: Record<string, Set<string>> = {
   assets: new Set(['project_id', 'name', 'type', 'file_ref', 'original_path', 'source_url', 'thumbnail_url', 'duration', 'width', 'height', 'fps', 'codec', 'file_size', 'checksum', 'proxy_ref', 'status', 'metadata', 'folder_id', 'created_at']),
   media_folders: new Set(['project_id', 'name', 'parent_id', 'created_at']),
   timelines: new Set(['project_id', 'name', 'duration', 'created_at', 'subtitles']),
-  tracks: new Set(['timeline_id', 'name', 'kind', 'color', 'muted', 'solo', 'locked', 'visible', 'volume', 'sort_order']),
-  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out', 'pos_x', 'pos_y', 'scale', 'rotation', 'anim_in', 'anim_out', 'anim_duration', 'brightness', 'contrast', 'saturate', 'temperature', 'mix_mode', 'mask_type', 'mask_feather', 'mask_invert', 'speed_mode', 'voice_mode', 'cutout_mode', 'cutout_bg_color', 'sound_effect', 'pitch']),
-  keyframes: new Set(['clip_id', 'time', 'property', 'value']),
+  tracks: new Set(['timeline_id', 'name', 'kind', 'color', 'muted', 'solo', 'locked', 'visible', 'volume', 'ducking', 'is_duck_target', 'sort_order']),
+  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out', 'pos_x', 'pos_y', 'scale', 'rotation', 'anim_in', 'anim_out', 'anim_duration', 'brightness', 'contrast', 'saturate', 'temperature', 'mix_mode', 'mask_type', 'mask_feather', 'mask_invert', 'speed_mode', 'voice_mode', 'cutout_mode', 'cutout_bg_color', 'sound_effect', 'pitch', 'pan']),
+  keyframes: new Set(['clip_id', 'time', 'property', 'value', 'easing']),
   transitions: new Set(['timeline_id', 'type', 'duration', 'clip_a_id', 'clip_b_id']),
   elements: new Set(['project_id', 'name', 'type', 'description', 'images', 'created_at', 'updated_at']),
   export_jobs: new Set(['project_id', 'status', 'progress', 'preset', 'fps', 'output_path', 'file_size', 'error', 'created_at', 'completed_at']),
@@ -417,8 +421,8 @@ export function getTracks(db: ProjectDatabase, timelineId: string): TrackRow[] {
 export function upsertTrack(db: ProjectDatabase, row: TrackRow): RunResult {
   return db.run(
     `INSERT INTO tracks
-       (id, timeline_id, name, kind, color, muted, solo, locked, visible, volume, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, timeline_id, name, kind, color, muted, solo, locked, visible, volume, ducking, is_duck_target, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        timeline_id = excluded.timeline_id,
        name        = excluded.name,
@@ -429,6 +433,8 @@ export function upsertTrack(db: ProjectDatabase, row: TrackRow): RunResult {
        locked      = excluded.locked,
        visible     = excluded.visible,
        volume      = excluded.volume,
+       ducking     = excluded.ducking,
+       is_duck_target = excluded.is_duck_target,
        sort_order  = excluded.sort_order`,
     [
       row.id,
@@ -441,6 +447,8 @@ export function upsertTrack(db: ProjectDatabase, row: TrackRow): RunResult {
       row.locked,
       row.visible,
       row.volume,
+      row.ducking ?? 0,
+      row.is_duck_target ?? 0,
       row.sort_order,
     ],
   );
@@ -478,8 +486,8 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
         pos_x, pos_y, scale, rotation, anim_in, anim_out, anim_duration,
         brightness, contrast, saturate, temperature, mix_mode, mask_type,
         mask_feather, mask_invert, speed_mode, voice_mode, cutout_mode,
-        cutout_bg_color, sound_effect, pitch)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        cutout_bg_color, sound_effect, pitch, pan)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        timeline_id    = excluded.timeline_id,
        track_id       = excluded.track_id,
@@ -517,7 +525,8 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
        cutout_mode    = excluded.cutout_mode,
        cutout_bg_color = excluded.cutout_bg_color,
        sound_effect   = excluded.sound_effect,
-       pitch          = excluded.pitch`,
+       pitch          = excluded.pitch,
+       pan            = excluded.pan`,
     [
       row.id,
       row.timeline_id,
@@ -558,6 +567,7 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
       row.cutout_bg_color ?? null,
       row.sound_effect ?? null,
       row.pitch ?? 1,
+      row.pan ?? 0,
     ],
   );
 }
@@ -591,8 +601,8 @@ export function setKeyframes(
     db.run('DELETE FROM keyframes WHERE clip_id = ?', [clipId]);
     for (const kf of keyframes) {
       db.run(
-        'INSERT INTO keyframes (id, clip_id, time, property, value) VALUES (?, ?, ?, ?, ?)',
-        [generateId(), kf.clip_id, kf.time, kf.property, kf.value],
+        'INSERT INTO keyframes (id, clip_id, time, property, value, easing) VALUES (?, ?, ?, ?, ?, ?)',
+        [generateId(), kf.clip_id, kf.time, kf.property, kf.value, kf.easing ?? null],
       );
     }
   });

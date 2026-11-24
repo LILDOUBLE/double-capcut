@@ -1310,6 +1310,7 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
               time: kf.time,
               property: kf.property,
               value: kf.value,
+              easing: kf.easing ?? null,
             })),
           };
         }),

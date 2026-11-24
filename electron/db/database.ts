@@ -103,6 +103,10 @@ export class ProjectDatabase {
       `ALTER TABLE clips ADD COLUMN cutout_bg_color TEXT`,
       `ALTER TABLE clips ADD COLUMN sound_effect TEXT`,
       `ALTER TABLE clips ADD COLUMN pitch REAL NOT NULL DEFAULT 1`,
+      `ALTER TABLE clips ADD COLUMN pan REAL NOT NULL DEFAULT 0`,
+      `ALTER TABLE keyframes ADD COLUMN easing TEXT`,
+      `ALTER TABLE tracks ADD COLUMN ducking INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE tracks ADD COLUMN is_duck_target INTEGER NOT NULL DEFAULT 0`,
     ]) {
       try {
         this.db.exec(ddl);

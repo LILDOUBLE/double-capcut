@@ -2,7 +2,7 @@ import type { Track } from '@/types/timeline';
 
 interface TrackHeaderProps {
   track: Track;
-  onUpdate: (updates: Partial<Pick<Track, 'muted' | 'solo' | 'locked' | 'visible' | 'volume'>>) => void;
+  onUpdate: (updates: Partial<Pick<Track, 'muted' | 'solo' | 'locked' | 'visible' | 'volume' | 'ducking' | 'isDuckTarget'>>) => void;
   onRemove: () => void;
 }
 
@@ -87,6 +87,21 @@ export function TrackHeader({ track, onUpdate, onRemove }: TrackHeaderProps) {
             </button>
           </>
         )}
+        {/* 自动闪避（剪映式）：音乐轨开"闪"，对话轨标"话"；对话有声时音乐自动压低 */}
+        <button
+          className={`track-header__btn track-header__btn--duck ${track.ducking ? 'track-header__btn--active' : ''}`}
+          onClick={() => onUpdate({ ducking: !track.ducking })}
+          title="自动闪避：本轨（音乐）在对话轨有声时自动压低音量"
+        >
+          闪
+        </button>
+        <button
+          className={`track-header__btn track-header__btn--talk ${track.isDuckTarget ? 'track-header__btn--active' : ''}`}
+          onClick={() => onUpdate({ isDuckTarget: !track.isDuckTarget })}
+          title="对话轨：标记本轨为人声/对话，触发其它开启闪避的轨压低"
+        >
+          话
+        </button>
       </div>
     </div>
   );

@@ -29,6 +29,7 @@ import {
   resolveTransitionJunction,
   addKeyframe,
   removeKeyframe,
+  setKeyframeEasing,
 } from '@/lib/editor/timeline-operations';
 import type { PlaybackProxyMode } from '@/lib/editor/playback-engine';
 import { generateId } from '@/lib/utils/ids';
@@ -980,6 +981,14 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
     [dispatch, timeline],
   );
 
+  const handleSetKeyframeEasing = useCallback(
+    (clipId: string, index: number, easing: string | null) => {
+      const updated = setKeyframeEasing(timeline, clipId, index, easing);
+      dispatch({ type: 'SET_TIMELINE', timelineId: timeline.id, timeline: updated });
+    },
+    [dispatch, timeline],
+  );
+
   const handleRightPanelResize = useCallback((delta: number) => {
     setLayout({ rightPanelWidth: layout.rightPanelWidth - delta }); // subtract because dragging left makes panel wider
   }, [layout.rightPanelWidth, setLayout]);
@@ -1203,6 +1212,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onSetFade={handleSetClipFade}
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
+            onSetKeyframeEasing={handleSetKeyframeEasing}
             onClose={handleCloseRightPanel}
           />
         )}
@@ -1215,6 +1225,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onSetFade={handleSetClipFade}
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
+            onSetKeyframeEasing={handleSetKeyframeEasing}
             onClose={handleCloseRightPanel}
           />
         )}
@@ -1239,6 +1250,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onSetFade={handleSetClipFade}
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
+            onSetKeyframeEasing={handleSetKeyframeEasing}
             onClose={handleCloseRightPanel}
           />
         )}
@@ -1251,6 +1263,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onSetFade={handleSetClipFade}
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
+            onSetKeyframeEasing={handleSetKeyframeEasing}
             onClose={handleCloseRightPanel}
           />
         )}

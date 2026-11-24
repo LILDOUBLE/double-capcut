@@ -5,6 +5,7 @@ import { clipEffectiveDuration } from '@/types/timeline';
 import { ANIM_IN_PRESETS, ANIM_OUT_PRESETS, DEFAULT_ANIM_DURATION } from '@/lib/editor/clip-animation';
 import { MIX_MODES, MIX_MODE_LABELS, MASK_TYPES, MASK_TYPE_LABELS } from '@/lib/editor/transition-render';
 import { SOUND_EFFECT_PRESETS } from '@/lib/editor/sound-effects';
+import { EASING_PRESETS } from '@/lib/editor/easing';
 
 interface ClipUpdate {
   speed?: number;
@@ -31,6 +32,7 @@ interface ClipUpdate {
   cutoutBgColor?: string;
   soundEffect?: string;
   pitch?: number;
+  pan?: number;
   contrast?: number;
   saturate?: number;
 }
@@ -44,6 +46,7 @@ interface ClipPropertiesPanelProps {
   onSetFade?: (clipId: string, side: 'in' | 'out', seconds: number) => void;
   onAddKeyframe: (clipId: string, property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation', time: number, value: number) => void;
   onRemoveKeyframe: (clipId: string, index: number) => void;
+  onSetKeyframeEasing?: (clipId: string, index: number, easing: string | null) => void;
   onClose: () => void;
 }
 
@@ -143,6 +146,7 @@ export function ClipPropertiesPanel({
   onSetFade,
   onAddKeyframe,
   onRemoveKeyframe,
+  onSetKeyframeEasing,
 }: ClipPropertiesPanelProps) {
   const isAudio = asset?.type === 'audio';
   const isImage = asset?.type === 'image';
@@ -354,6 +358,19 @@ export function ClipPropertiesPanel({
                     <span>{kf.time.toFixed(2)}s</span>
                     <span>{KF_LABELS[kf.property] ?? kf.property}</span>
                     <span>{kf.property === 'rotation' ? `${kf.value.toFixed(0)}°` : kf.property === 'volume' ? formatDb(kf.value) : `${Math.round(kf.value * 100)}%`}</span>
+                    {onSetKeyframeEasing && (
+                      <select
+                        className="clip-properties-panel__kf-easing"
+                        value={kf.easing ?? ''}
+                        title="到达本关键帧这一段的缓动曲线"
+                        onChange={(e) => onSetKeyframeEasing(clip.id, index, e.target.value || null)}
+                      >
+                        <option value="">线性</option>
+                        {EASING_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>{p.label}</option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       className="clip-properties-panel__kf-remove"
                       onClick={() => onRemoveKeyframe(clip.id, index)}
@@ -490,6 +507,16 @@ export function ClipPropertiesPanel({
               onChange={(v) => update({ pitch: v })}
               defaultValue={1}
             />
+            <SliderRow
+              label="声像"
+              min={-1}
+              max={1}
+              step={0.05}
+              value={clip.pan ?? 0}
+              decimals={2}
+              onChange={(v) => update({ pan: v })}
+              defaultValue={0}
+            />
           </div>
 
           <div className="clip-properties-panel__section">
@@ -552,6 +579,19 @@ export function ClipPropertiesPanel({
                   <span>{kf.time.toFixed(2)}s</span>
                   <span>{KF_LABELS[kf.property] ?? kf.property}</span>
                   <span>{formatDb(kf.value)}</span>
+                  {onSetKeyframeEasing && (
+                    <select
+                      className="clip-properties-panel__kf-easing"
+                      value={kf.easing ?? ''}
+                      title="到达本关键帧这一段的缓动曲线"
+                      onChange={(e) => onSetKeyframeEasing(clip.id, index, e.target.value || null)}
+                    >
+                      <option value="">线性</option>
+                      {EASING_PRESETS.map((p) => (
+                        <option key={p.id} value={p.id}>{p.label}</option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     className="clip-properties-panel__kf-remove"
                     onClick={() => onRemoveKeyframe(clip.id, index)}

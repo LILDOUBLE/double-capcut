@@ -31,6 +31,10 @@ export interface Track {
   locked: boolean;
   visible: boolean;
   volume: number;
+  /** 自动闪避（剪映式）：本轨作为避让目标（如对话轨）时，压低开启闪避的音乐轨 */
+  isDuckTarget?: boolean;
+  /** 自动闪避：本轨（音乐/背景）在对话轨有声时自动压低 */
+  ducking?: boolean;
 }
 
 export interface Clip {
@@ -45,6 +49,8 @@ export interface Clip {
   speed: number;          // 0.25–4, default 1
   opacity: number;        // 0–1, default 1
   volume: number;         // 0–2, default 1 (1 = unity, >1 = boost)
+  /** 声像 -1(左)..1(右)，0 居中（预览 StereoPanner，导出 pan 滤镜） */
+  pan?: number;
   flipH: boolean;
   flipV: boolean;
   /** 变换：位置为画面宽高千分比偏移（剪映式位置 X/Y），缩放 0.1–10，旋转度数 */
@@ -93,6 +99,8 @@ export interface Keyframe {
   time: number;       // relative to clip's visible window (0 = 可见窗口首帧)
   property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation';
   value: number;
+  /** 到达本关键帧这一段的缓动曲线（见 easing.ts；缺省=线性，旧数据兼容） */
+  easing?: string;
 }
 
 /** 转场效果类型：dissolve=叠化；fadeThrough*=闪黑/闪白；wipe*=擦除；circle=圆形；slideFrom*=平移；zoomIn=放大。

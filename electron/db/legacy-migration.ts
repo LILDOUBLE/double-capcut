@@ -16,19 +16,20 @@
 /** Minimal surface of better-sqlite3 / node:sqlite used here. */
 export interface SqliteLike {
   exec(sql: string): void
-  prepare(sql: string): { get(...params: unknown[]): unknown }
+  prepare(sql: string): { get(...params: unknown[]): unknown; all?(...params: unknown[]): unknown[] }
 }
 
 const REBUILDS: ReadonlyArray<{ table: string; create: string; columns: string }> = [
   {
     table: 'keyframes',
-    columns: 'id, clip_id, time, property, value',
+    columns: 'id, clip_id, time, property, value, easing',
     create: `CREATE TABLE keyframes_new (
   id       TEXT PRIMARY KEY,
   clip_id  TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
   time     REAL NOT NULL,
   property TEXT NOT NULL,
-  value    REAL NOT NULL
+  value    REAL NOT NULL,
+  easing   TEXT
 )`,
   },
   {
@@ -55,11 +56,20 @@ export function migrateLegacyConstraints(db: SqliteLike, indexesSql: string): vo
       .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`)
       .get(table) as { sql: string } | undefined
     if (!row || !row.sql.includes('CHECK')) continue
+    // Only copy columns that actually exist on the legacy table (later-added
+    // columns like `easing` may not be there yet if this runs standalone).
+    // Parsed from sqlite_master DDL: PRAGMA statements are not always
+    // prepare()-able across better-sqlite3 / node:sqlite.
+    const cols = columns
+      .split(',')
+      .map((c) => c.trim())
+      .filter((c) => new RegExp(`(^|[\\s(])${c}[\\s,)\\[]`, 'i').test(row.sql))
+      .join(', ')
     db.exec('PRAGMA foreign_keys = OFF')
     try {
       db.exec('BEGIN')
       db.exec(create)
-      db.exec(`INSERT INTO ${table}_new (${columns}) SELECT ${columns} FROM ${table}`)
+      db.exec(`INSERT INTO ${table}_new (${cols}) SELECT ${cols} FROM ${table}`)
       db.exec(`DROP TABLE ${table}`)
       db.exec(`ALTER TABLE ${table}_new RENAME TO ${table}`)
       db.exec('COMMIT')

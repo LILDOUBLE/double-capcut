@@ -126,6 +126,8 @@ export function trackFromRow(row: Record<string, unknown>): Track {
     locked: bool(row['locked']),
     visible: bool(row['visible'], true),
     volume: num(row['volume'], 1),
+    ducking: bool(row['ducking']) || undefined,
+    isDuckTarget: bool(row['is_duck_target']) || undefined,
   };
 }
 
@@ -135,6 +137,7 @@ export function keyframeFromRow(row: Record<string, unknown>): Keyframe {
     time: num(row['time']),
     property: (str(row['property']) || 'opacity') as Keyframe['property'],
     value: num(row['value'], 1),
+    easing: row['easing'] ? str(row['easing']) : undefined,
   };
 }
 
@@ -180,6 +183,7 @@ export function clipFromRow(
     cutoutBgColor: typeof row['cutout_bg_color'] === 'string' && row['cutout_bg_color'] ? row['cutout_bg_color'] : undefined,
     soundEffect: typeof row['sound_effect'] === 'string' && row['sound_effect'] ? row['sound_effect'] : undefined,
     pitch: num(row['pitch'], 1) !== 1 ? num(row['pitch'], 1) : undefined,
+    pan: num(row['pan'], 0) !== 0 ? num(row['pan'], 0) : undefined,
     keyframes,
     linkedClipIds: (() => {
       const raw = row['linked_clip_id'] ?? row['linked_clip_ids'];
@@ -374,6 +378,8 @@ export function trackToRow(
     locked: track.locked ? 1 : 0,
     visible: track.visible ? 1 : 0,
     volume: track.volume,
+    ducking: track.ducking ? 1 : 0,
+    is_duck_target: track.isDuckTarget ? 1 : 0,
     sort_order: sortOrder,
   };
 }
@@ -423,6 +429,7 @@ export function clipToRow(clip: Clip, timelineId: string): Record<string, unknow
     cutout_bg_color: clip.cutoutBgColor ?? null,
     sound_effect: clip.soundEffect ?? null,
     pitch: clip.pitch ?? 1,
+    pan: clip.pan ?? 0,
   };
 }
 

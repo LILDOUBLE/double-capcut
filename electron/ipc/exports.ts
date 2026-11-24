@@ -39,6 +39,7 @@ interface ExportParams {
     cutoutBgColor?: string;
     soundEffect?: string;
     pitch?: number;
+    pan?: number;
     flipH?: boolean;
     flipV?: boolean;
     posX?: number;
@@ -290,6 +291,13 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       }
       if (volume !== 1) {
         audioFilters.push(`volume=${volume}`);
+      }
+      // 剪映"声像"：线性声像（p>0 偏右压低左声道，p<0 反之）
+      const panV = clip.pan ?? 0;
+      if (panV !== 0) {
+        const lg = panV > 0 ? (1 - panV).toFixed(3) : '1';
+        const rg = panV < 0 ? (1 + panV).toFixed(3) : '1';
+        audioFilters.push(`aformat=channel_layouts=stereo,pan=stereo|c0=${lg}*c0|c1=${rg}*c1`);
       }
       if (fadeIn > 0) audioFilters.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
       if (fadeOut > 0) audioFilters.push(`afade=t=out:st=${Math.max(0, segDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`);

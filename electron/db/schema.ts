@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS tracks (
   locked      INTEGER NOT NULL DEFAULT 0,
   visible     INTEGER NOT NULL DEFAULT 1,
   volume      REAL NOT NULL DEFAULT 1.0,
+  ducking      INTEGER NOT NULL DEFAULT 0,
+  is_duck_target INTEGER NOT NULL DEFAULT 0,
   sort_order  INTEGER NOT NULL
 );
 
@@ -91,7 +93,8 @@ CREATE TABLE IF NOT EXISTS keyframes (
   clip_id  TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
   time     REAL NOT NULL,
   property TEXT NOT NULL,
-  value    REAL NOT NULL
+  value    REAL NOT NULL,
+  easing   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS transitions (

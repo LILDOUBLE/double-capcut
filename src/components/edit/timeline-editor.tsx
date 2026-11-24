@@ -1915,6 +1915,28 @@ export function TimelineEditor({
     [setTimeline],
   );
 
+  const handleToggleDucking = useCallback(
+    (trackId: string) => {
+      const tl = timelineRef.current;
+      setTimeline({
+        ...tl,
+        tracks: tl.tracks.map((t) => (t.id === trackId ? { ...t, ducking: !t.ducking } : t)),
+      });
+    },
+    [setTimeline],
+  );
+
+  const handleToggleDuckTarget = useCallback(
+    (trackId: string) => {
+      const tl = timelineRef.current;
+      setTimeline({
+        ...tl,
+        tracks: tl.tracks.map((t) => (t.id === trackId ? { ...t, isDuckTarget: !t.isDuckTarget } : t)),
+      });
+    },
+    [setTimeline],
+  );
+
   const handleToggleLock = useCallback(
     (trackId: string) => {
       const tl = timelineRef.current;
@@ -3413,6 +3435,8 @@ export function TimelineEditor({
         onRenameTrack={handleRenameTrack}
         onToggleLock={handleToggleLock}
         onToggleMute={handleToggleMute}
+        onToggleDucking={handleToggleDucking}
+        onToggleDuckTarget={handleToggleDuckTarget}
         onToggleSolo={handleToggleSolo}
         onToggleVisible={handleToggleVisible}
         isMainTrack={track.id === mainTrackId}

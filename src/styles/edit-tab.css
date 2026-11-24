@@ -5162,3 +5162,34 @@
   transform: translateY(-1px);
   cursor: grabbing;
 }
+
+/* 关键帧缓动曲线下拉（9A） */
+.clip-properties-panel__kf-easing {
+  margin-left: auto;
+  font-size: 10px;
+  background: var(--bg-tertiary, #2a2a2a);
+  color: var(--text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  padding: 0 2px;
+  max-width: 92px;
+}
+
+/* 轨道头：自动闪避/对话轨按钮（9A） */
+.track-row__duck-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 3px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.track-row__duck-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.track-row__duck-btn--active {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.14);
+}

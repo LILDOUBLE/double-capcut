@@ -49,6 +49,7 @@ export function ExportTab() {
         cutoutBgColor: clip.cutoutBgColor,
         soundEffect: clip.soundEffect,
         pitch: clip.pitch ?? 1,
+        pan: clip.pan ?? 0,
       }];
     });
   }, [activeTimeline.clips, state.assets]);

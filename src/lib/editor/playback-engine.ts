@@ -66,8 +66,11 @@ export class PlaybackEngine {
   private audioContainer: HTMLDivElement | null = null;
   private trackVolumes = new Map<string, number>();
   private audioContext: AudioContext | null = null;
-  private mediaAudioNodes = new Map<HTMLMediaElement, { source: MediaElementAudioSourceNode; gain: GainNode }>();
+  private mediaAudioNodes = new Map<HTMLMediaElement, { source: MediaElementAudioSourceNode; gain: GainNode; panner: StereoPannerNode | null }>();
   private voiceFilterChains = new Map<HTMLMediaElement, BiquadFilterNode[]>();
+  // 自动闪避：开启 ducking 的轨 与 作为避让目标的对话轨（setTimeline 时重建）
+  private duckingTrackIds = new Set<string>();
+  private duckTargetTrackIds = new Set<string>();
   // 剪映"音效"：播放头越过片段起点时合成一次（前进 crossing 触发，回退/跳转重置）
   private firedSoundEffectClips = new Set<string>();
   private audioGraphUnavailable = false;
@@ -508,7 +511,7 @@ export class PlaybackEngine {
       const gain = audioContext.createGain();
       source.connect(gain);
       gain.connect(audioContext.destination);
-      const node = { source, gain };
+      const node = { source, gain, panner: null as StereoPannerNode | null };
       this.mediaAudioNodes.set(el, node);
       return node;
     } catch (error) {
@@ -530,9 +533,9 @@ export class PlaybackEngine {
       if (chain) {
         try { chain[0].disconnect(); chain[chain.length - 1].disconnect(); } catch {}
         this.voiceFilterChains.delete(el);
-        // 重新直连 source→gain
+        // 重新直连 source→gain→(panner→)destination
         const node = this.mediaAudioNodes.get(el);
-        if (node) { try { node.gain.connect(ctx.destination); } catch {} }
+        if (node) this.reconnectToOutput(el, node);
       }
       return;
     }
@@ -556,22 +559,68 @@ export class PlaybackEngine {
       lp.type = 'lowpass';
       lp.frequency.value = 3400;
     }
-    // 拓扑：source → filters → gain → destination
+    // 拓扑：source → filters → gain → (panner→) destination
     try { node.gain.disconnect(); } catch {}
     node.source.disconnect();
     let prev: AudioNode = node.source;
     for (const f of chain) { prev.connect(f); prev = f; }
     prev.connect(node.gain);
-    node.gain.connect(ctx.destination);
+    this.reconnectToOutput(el, node);
   }
 
-  private setMediaElementGain(el: HTMLMediaElement, gainValue: number, muted = false): void {
+  /** gain 之后的输出接线：有声像时经 panner，否则直连 destination。拓扑唯一入口。 */
+  private reconnectToOutput(el: HTMLMediaElement, node: { gain: GainNode; panner: StereoPannerNode | null }): void {
+    const ctx = this.audioContext;
+    if (!ctx) return;
+    try { node.gain.disconnect(); } catch {}
+    if (node.panner) {
+      node.gain.connect(node.panner);
+      node.panner.connect(ctx.destination);
+    } else {
+      node.gain.connect(ctx.destination);
+    }
+  }
+
+  /**
+   * 剪映"声像"（Panning）：懒建 StereoPanner 挂在 gain 之后。
+   * pan 为 -1(左)..1(右)；平滑过渡避免点击噪声。
+   */
+  private applyClipPan(el: HTMLMediaElement, pan: number | undefined): void {
+    const ctx = this.audioContext;
+    if (!ctx) return;
+    const node = this.mediaAudioNodes.get(el);
+    if (!node) return;
+    const p = Math.max(-1, Math.min(1, pan ?? 0));
+    if (p !== 0 && !node.panner) {
+      try { node.panner = ctx.createStereoPanner(); } catch { return; }
+      node.panner.pan.value = p;
+      this.reconnectToOutput(el, node);
+      return;
+    }
+    if (p === 0 && node.panner) {
+      try { node.panner.disconnect(); } catch {}
+      node.panner = null;
+      this.reconnectToOutput(el, node);
+      return;
+    }
+    if (node.panner) node.panner.pan.setTargetAtTime(p, ctx.currentTime, 0.03);
+  }
+
+  private setMediaElementGain(el: HTMLMediaElement, gainValue: number, muted = false, options?: { pan?: number; duckSmooth?: boolean }): void {
     const safeGain = Math.max(0, gainValue);
     const node = this.ensureMediaAudioNode(el);
     if (node) {
       el.volume = 1;
       el.muted = muted;
-      node.gain.gain.value = muted ? 0 : safeGain;
+      const target = muted ? 0 : safeGain;
+      const ctx = this.audioContext;
+      if (options?.duckSmooth && ctx) {
+        // 自动闪避：250ms 平滑包络，避免音量硬切换"闪"
+        node.gain.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
+      } else {
+        node.gain.gain.value = target;
+      }
+      this.applyClipPan(el, options?.pan);
       return;
     }
 
@@ -587,6 +636,9 @@ export class PlaybackEngine {
     } catch {}
     try {
       node.gain.disconnect();
+    } catch {}
+    try {
+      node.panner?.disconnect();
     } catch {}
     this.mediaAudioNodes.delete(el);
   }
@@ -1164,12 +1216,34 @@ export class PlaybackEngine {
 
   private updateAudioGraph(): void {
     if (!this.timeline) return;
+    // 自动闪避集合（视频+音频轨都可能有对话/音乐）
+    this.duckingTrackIds = new Set(this.timeline.tracks.filter((t) => t.ducking).map((t) => t.id));
+    this.duckTargetTrackIds = new Set(this.timeline.tracks.filter((t) => t.isDuckTarget).map((t) => t.id));
     // Cache track volumes and mute state for use in syncAudio
     for (const track of this.timeline.tracks) {
       if (track.kind !== 'audio') continue;
       const isMuted = this.mutedTrackIds.has(track.id);
       this.trackVolumes.set(track.id, isMuted ? 0 : this.getTrackVolume(track));
     }
+  }
+
+  /**
+   * 自动闪避（剪映式 ducking）：任一"避让目标轨"（对话）在当前时刻有声时，
+   * 开启 ducking 的轨压低到原音量的 30%，250ms 平滑包络（preview setTargetAtTime）。
+   */
+  private computeDuckMultiplier(at: number): number {
+    if (!this.timeline || this.duckingTrackIds.size === 0 || this.duckTargetTrackIds.size === 0) return 1;
+    for (const clip of this.timeline.clips) {
+      if (!this.duckTargetTrackIds.has(clip.trackId)) continue;
+      if (this.mutedTrackIds.has(clip.trackId)) continue;
+      const end = clip.startTime + clipEffectiveDuration(clip);
+      const fade = Math.min(clip.fadeIn ?? 0, 0.25);
+      if (at >= clip.startTime + fade && at <= end) {
+        // 目标轨上的片段视为"对话活动"
+        if ((clip.volume ?? 1) > 0) return 0.3;
+      }
+    }
+    return 1;
   }
 
   // Track which video elements are being used for audio routing (unmuted)
@@ -1262,7 +1336,10 @@ export class PlaybackEngine {
       const clipTime = this._currentTime - entry.clip.startTime;
       const kfVolume = interpolateProperty(entry.clip, 'volume', clipTime);
       const trackVol = this.trackVolumes.get(entry.clip.trackId) ?? 1;
-      const vol = Math.max(0, kfVolume * trackVol * fadeEnvelope(entry.clip, clipTime));
+      let vol = Math.max(0, kfVolume * trackVol * fadeEnvelope(entry.clip, clipTime));
+      // 自动闪避：本片段所在轨开了 ducking 且对话轨有声 → 压低（平滑包络）
+      const ducked = this.duckingTrackIds.has(entry.clip.trackId);
+      if (ducked) vol *= this.computeDuckMultiplier(this._currentTime);
 
       // Route linked scratch audio through the exact paired visual clip when
       // that HTML video element is active and shares timing with the audio clip.
@@ -1277,7 +1354,7 @@ export class PlaybackEngine {
 
       if (videoEl && entry.asset.type === 'video' && timingMatches) {
         // Use the video element for audio — unmute it and set volume
-        this.setMediaElementGain(videoEl, vol, vol === 0);
+        this.setMediaElementGain(videoEl, vol, vol === 0, { pan: entry.clip.pan, duckSmooth: ducked });
         this.applyVoiceFilter(videoEl, entry.clip.voiceMode);
         newVideoElsUsedForAudio.add(poolEntry.clipId);
 
@@ -1305,7 +1382,7 @@ export class PlaybackEngine {
         this.audioContainer.appendChild(el);
       }
 
-      this.setMediaElementGain(el, vol);
+      this.setMediaElementGain(el, vol, false, { pan: entry.clip.pan, duckSmooth: ducked });
       this.applyVoiceFilter(el, entry.clip.voiceMode);
       const ready = el.readyState >= 2;
       const driftThreshold = entry.asset.type === 'video'

@@ -1,6 +1,7 @@
 import type { Timeline, Track, Clip, TrackKind, Keyframe, Transition, TransitionType } from '@/types/timeline';
 import { clipEffectiveDuration, clipEndTime, TRACK_COLORS, DEFAULT_VIDEO_COLOR, DEFAULT_AUDIO_COLOR } from '@/types/timeline';
 import { generateId } from '@/lib/utils/ids';
+import { easingFn } from '@/lib/editor/easing';
 import type { Asset } from '@/types/project';
 
 /* Linked clip helpers */
@@ -685,7 +686,7 @@ export function removeTrack(timeline: Timeline, trackId: string): Timeline {
 export function updateTrack(
   timeline: Timeline,
   trackId: string,
-  updates: Partial<Pick<Track, 'muted' | 'solo' | 'locked' | 'visible' | 'volume' | 'name' | 'color'>>,
+  updates: Partial<Pick<Track, 'muted' | 'solo' | 'locked' | 'visible' | 'volume' | 'name' | 'color' | 'ducking' | 'isDuckTarget'>>,
 ): Timeline {
   return {
     ...timeline,
@@ -932,7 +933,9 @@ export function interpolateProperty(
   for (let i = 0; i < kfs.length - 1; i++) {
     if (clipTime >= kfs[i].time && clipTime <= kfs[i + 1].time) {
       const t = (clipTime - kfs[i].time) / (kfs[i + 1].time - kfs[i].time);
-      return kfs[i].value + t * (kfs[i + 1].value - kfs[i].value);
+      // 剪映语义：easing 挂在"到达下一关键帧"这一段上
+      const eased = easingFn(kfs[i + 1].easing)(t);
+      return kfs[i].value + eased * (kfs[i + 1].value - kfs[i].value);
     }
   }
   return kfs[kfs.length - 1].value;
@@ -987,6 +990,20 @@ export function removeKeyframe(timeline: Timeline, clipId: string, keyframeIndex
         ? { ...c, keyframes: c.keyframes.filter((_, i) => i !== keyframeIndex) }
         : c,
     ),
+  };
+}
+
+/** 设置某关键帧的缓动曲线（到达该关键帧这一段生效；null=线性）。 */
+export function setKeyframeEasing(timeline: Timeline, clipId: string, keyframeIndex: number, easing: string | null): Timeline {
+  return {
+    ...timeline,
+    clips: timeline.clips.map((c) => {
+      if (c.id !== clipId) return c;
+      const kfs = [...c.keyframes];
+      if (!kfs[keyframeIndex]) return c;
+      kfs[keyframeIndex] = { ...kfs[keyframeIndex], easing: easing ?? undefined };
+      return { ...c, keyframes: kfs };
+    }),
   };
 }
 
@@ -1469,7 +1486,7 @@ export function createSyncedTimeline(
 export function updateClipProperties(
   timeline: Timeline,
   clipId: string,
-  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'mixMode' | 'maskType' | 'maskFeather' | 'maskInvert' | 'speedMode' | 'voiceMode' | 'cutoutMode' | 'cutoutBgColor' | 'soundEffect' | 'pitch'>>,
+  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'mixMode' | 'maskType' | 'maskFeather' | 'maskInvert' | 'speedMode' | 'voiceMode' | 'cutoutMode' | 'cutoutBgColor' | 'soundEffect' | 'pitch' | 'pan'>>,
 ): Timeline {
   const clip = timeline.clips.find((c) => c.id === clipId);
   const linkedIds = new Set(getLinkedIds(clip));
