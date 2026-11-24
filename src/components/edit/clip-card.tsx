@@ -19,6 +19,8 @@ interface ClipCardProps {
   viewportWidthPx?: number;
   snapTime?: (time: number) => number;
   selected: boolean;
+  /** 拖拽中（浮起反馈） */
+  dragging?: boolean;
   trackColor?: string;
   onSelect?: (clipId: string, additive: boolean) => void;
   onTrim?: (clipId: string, trimStart: number, trimEnd: number, startTime?: number) => void;
@@ -142,6 +144,7 @@ export const ClipCard = memo(function ClipCard({
   activeTool,
   onAdvancedMouseDown,
   highlighted,
+  dragging,
   rippleAffected,
   onUpdateClip,
   onSetFade,
@@ -449,7 +452,7 @@ export const ClipCard = memo(function ClipCard({
   return (
     <div
       ref={cardRef}
-      className={`clip-card ${typeClass} ${selected ? 'clip-card--selected' : ''}${highlighted ? ' clip-card--track-forward-highlight' : ''}${rippleAffected ? ' clip-card--ripple-affected' : ''}${isPendingMusic || isPendingFillGap || isPendingExtend ? ' clip-card--pending-music' : ''}${isGenerating ? ' clip-card--generating' : ''}${isError ? ' clip-card--error' : ''}`}
+      className={`clip-card ${typeClass} ${selected ? 'clip-card--selected' : ''}${dragging ? ' clip-card--dragging' : ''}${highlighted ? ' clip-card--track-forward-highlight' : ''}${rippleAffected ? ' clip-card--ripple-affected' : ''}${isPendingMusic || isPendingFillGap || isPendingExtend ? ' clip-card--pending-music' : ''}${isGenerating ? ' clip-card--generating' : ''}${isError ? ' clip-card--error' : ''}`}
       data-clip-id={clip.id}
       style={{ width: renderWidth, left: renderLeft }}
       onPointerDown={handleMoveDown}

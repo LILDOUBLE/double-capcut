@@ -7,6 +7,11 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ---
 
+## 轨道手感增强（对照 OpenCut-classic 源码） **(in progress)**
+- 播放中播放头自动跟随：跑出视口即滚动到视口中央（OpenCut handlePlaybackUpdate 同款语义）
+- 拖片段/修剪柄接近视口左右边缘自动横向滚动（OpenCut use-edge-auto-scroll 同款：边缘 100px 内按距离加速，最高 15px/帧）
+- 拖拽片段"浮起"反馈：dragging 态半透明+阴影+上浮，多选整组一起浮起（React state 传递，跨轨 remount 不丢）
+
 ## Highlights
 
 - **Director tab:** script-to-Seedance 2.5 shotlist with takes, nested Edit folders, shot-size coverage, and a camera Life slider for filmic moves

@@ -56,6 +56,8 @@ const FPS = 24; // assumed frame rate for snap-to-frame grid
 const DEFAULT_TRACK_HEIGHT = 80;
 
 
+const EMPTY_DRAG_IDS: ReadonlySet<string> = new Set();
+
 interface TimelineEditorProps {
   currentTime: number;
   isPlaying: boolean;
@@ -159,6 +161,8 @@ export function TimelineEditor({
 
   // Ghost preview state for drag-from-media-pool
   const [ghostInfo, setGhostInfo] = useState<{ trackId: string; leftPx: number; trackTop: number } | null>(null);
+  // 拖拽中的片段 id 集合（剪映浮起反馈；用 state 传递以在跨轨 remount 后仍然生效）
+  const [draggedClipIds, setDraggedClipIds] = useState<ReadonlySet<string>>(EMPTY_DRAG_IDS);
   const ghostDragCount = useRef(0);
 
   // Clip context menu state
@@ -649,6 +653,9 @@ export function TimelineEditor({
   const handleMoveStart = useCallback(
     (clipId: string, startX: number, initStartTime: number, duplicate: boolean) => {
       moveDragRef.current = { clipId, startX, initStartTime, tempTrackIds: [], duplicate, duplicatedClipIds: null };
+      // 剪映式"浮起"反馈：被拖片段（含多选整组）标记 dragging（state 传递，跨轨 remount 不丢）
+      const sel = selectedClipIdsRef.current;
+      setDraggedClipIds(sel.size > 1 && sel.has(clipId) ? new Set(sel) : new Set([clipId]));
     },
     [],
   );
@@ -881,6 +888,7 @@ export function TimelineEditor({
       if (!drag) return;
       moveDragRef.current = null;
       setMoveSnapX(null);
+      setDraggedClipIds(EMPTY_DRAG_IDS);
       // 松手落定：先冲刷未完成的 RAF 位移，再对移动组做剪映式避让
       // （与已有片段重叠 → 自动在其轨道上方插新轨挤开；联动音频同样退让）
       if (moveRafRef.current) {
@@ -2354,6 +2362,85 @@ export function TimelineEditor({
     setRulerScrollLeft(left);
   }, [timeline.id]);
 
+  // 剪映/OpenCut 式：播放中播放头跑出可视区时自动滚动到视口中央
+  useEffect(() => {
+    if (!_isPlaying) return;
+    const ruler = scrollRef.current;
+    if (!ruler) return;
+    const px = currentTime * pxPerSecondRef.current;
+    const viewportW = Math.max(1, ruler.clientWidth - LABEL_WIDTH);
+    const sl = ruler.scrollLeft;
+    if (px < sl || px > sl + viewportW) {
+      const maxScroll = Math.max(0, ruler.scrollWidth - ruler.clientWidth);
+      const desired = Math.max(0, Math.min(maxScroll, px - viewportW / 2));
+      ruler.scrollLeft = desired;
+      for (const t of [videoScrollRef.current, audioScrollRef.current, subScrollRef.current]) {
+        if (t) t.scrollLeft = desired;
+      }
+      setRulerScrollLeft(desired);
+    }
+  }, [_isPlaying, currentTime]);
+
+  // 拖拽片段/修剪柄接近视口左右边缘时自动滚动（OpenCut use-edge-auto-scroll 同款：
+  // 边缘 100px 内按距离加速，最高 15px/帧）。
+  const dragMouseXRef = useRef(0);
+  const [trackDragActive, setTrackDragActive] = useState(false);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      // 音量线/淡入淡出角是纵向拖拽，不触发水平边缘滚动
+      if (t?.closest('.clip-card') && !t.closest('.clip-card__gain-hitbox') && !t.closest('.clip-card__fade-corner')) {
+        setTrackDragActive(true);
+      }
+    };
+    const onMove = (e: PointerEvent) => { dragMouseXRef.current = e.clientX; };
+    const onUp = () => setTrackDragActive(false);
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, []);
+  useEffect(() => {
+    if (!trackDragActive) return;
+    let raf = 0;
+    const EDGE = 100;
+    const MAX_SPEED = 15;
+    const step = () => {
+      const ruler = scrollRef.current;
+      if (ruler) {
+        const rect = ruler.getBoundingClientRect();
+        const mx = dragMouseXRef.current - rect.left;
+        const vw = ruler.clientWidth;
+        const maxScroll = Math.max(0, ruler.scrollWidth - vw);
+        let speed = 0;
+        if (mx < EDGE && ruler.scrollLeft > 0) {
+          speed = -MAX_SPEED * (1 - Math.max(0, mx) / EDGE);
+        } else if (mx > vw - EDGE && ruler.scrollLeft < maxScroll) {
+          speed = MAX_SPEED * (1 - Math.max(0, vw - mx) / EDGE);
+        }
+        if (speed !== 0) {
+          const nl = Math.max(0, Math.min(maxScroll, ruler.scrollLeft + speed));
+          if (nl !== ruler.scrollLeft) {
+            ruler.scrollLeft = nl;
+            for (const t of [videoScrollRef.current, audioScrollRef.current, subScrollRef.current]) {
+              if (t) t.scrollLeft = nl;
+            }
+            setRulerScrollLeft(nl);
+          }
+        }
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [trackDragActive]);
+
   // Handle default pinch zoom plus Option+vertical scroll zoom (anchored on the
   // playhead), and forward horizontal scroll on track containers (which use
   // overflow-x:hidden to avoid scrollbar under labels).
@@ -3315,6 +3402,7 @@ export function TimelineEditor({
         viewportWidthPx={clipViewportWidth}
         snapTime={snapTime}
         selectedClipIds={selectedClipIds}
+        draggedClipIds={draggedClipIds}
         onSelectClip={handleSelectClip}
         onTrimClip={handleTrimClip}
         onTrimPreview={onTrimPreview ?? (() => {})}

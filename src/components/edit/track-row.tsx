@@ -10,6 +10,7 @@ import { ClipCard } from './clip-card';
 import { TransitionOverlay } from './transition-overlay';
 
 interface TrackRowProps {
+  draggedClipIds?: ReadonlySet<string>;
   track: Track;
   clips: Clip[];
   assets: Asset[];
@@ -106,6 +107,7 @@ export const TrackRow = memo(function TrackRow({
   onMoveStart,
   onExtendEdgeDown,
   onClipContextMenu,
+  draggedClipIds,
 }: TrackRowProps) {
   const assetMap = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
   const visibleClips = useMemo(() => {
@@ -335,6 +337,7 @@ export const TrackRow = memo(function TrackRow({
             viewportWidthPx={viewportWidthPx}
             snapTime={snapTime}
             selected={selectedClipIds.has(clip.id)}
+            dragging={draggedClipIds?.has(clip.id) ?? false}
             trackColor={trackColor}
             onSelect={onSelectClip}
             onTrim={onTrimClip}

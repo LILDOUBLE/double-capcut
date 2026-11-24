@@ -5153,3 +5153,12 @@
 }
 .clip-properties-panel__kf-diamond:hover { color: rgba(255, 255, 255, 0.8); }
 .clip-properties-panel__kf-diamond--active { color: #ffd23e; }
+
+/* ---- 拖拽片段"浮起"反馈（剪映手感） ---- */
+.clip-card--dragging {
+  opacity: 0.85;
+  z-index: 40;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  transform: translateY(-1px);
+  cursor: grabbing;
+}
