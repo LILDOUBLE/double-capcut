@@ -5,6 +5,7 @@ import type { Asset } from '@/types/project';
 import { formatTimecode } from './time-ruler';
 import { toFileUrl } from '@/lib/utils/file-url';
 import type { PlaybackProxyMode } from '@/lib/editor/playback-engine';
+import { karaokeSegments } from '@/lib/editor/subtitle-operations';
 
 interface TimelineViewerProps {
   timeline?: Timeline;
@@ -190,7 +191,13 @@ export function TimelineViewer({
           return (
             <div className="timeline-viewer__subtitle-overlay">
               {cues.map((c) => (
-                <span key={c.id} className="timeline-viewer__subtitle-line">{c.text}</span>
+                <span key={c.id} className="timeline-viewer__subtitle-line">
+                  {c.karaoke
+                    ? karaokeSegments(c, currentTime).map((seg, i) => (
+                        <span key={i} className={seg.active ? 'timeline-viewer__subtitle-word--active' : undefined}>{seg.text}</span>
+                      ))
+                    : c.text}
+                </span>
               ))}
             </div>
           );

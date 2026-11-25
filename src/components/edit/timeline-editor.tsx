@@ -37,7 +37,7 @@ import {
   getLinkedIds,
   setClipFade,
 } from '@/lib/editor/timeline-operations';
-import { importTranscriptionSubtitles, moveSubtitle, deleteSubtitle, updateSubtitleText, subtitlesToSrt } from '@/lib/editor/subtitle-operations';
+import { importTranscriptionSubtitles, moveSubtitle, deleteSubtitle, updateSubtitleText, subtitlesToSrt, setSubtitleKaraoke } from '@/lib/editor/subtitle-operations';
 import { SyncAudioDialog } from './sync-audio-dialog';
 import { extractWaveformPeaks } from '@/lib/editor/waveform';
 import { generateId } from '@/lib/utils/ids';
@@ -1291,7 +1291,8 @@ export function TimelineEditor({
     });
     const clip = selClip ?? clipAtPlayhead ?? videoClips[0];
     const asset = assetsRef.current.find((a) => a.id === clip.assetId);
-    type TxnSeg = { start?: number; end?: number; text?: string };
+    type TxnWord = { word?: string; start?: number; end?: number };
+    type TxnSeg = { start?: number; end?: number; text?: string; words?: TxnWord[] };
     const txn = (asset?.metadata as Record<string, unknown> | undefined)?.transcription as
       | { segments?: TxnSeg[]; language?: string }
       | undefined;
@@ -1306,6 +1307,13 @@ export function TimelineEditor({
         start: clip.startTime + (Math.max(0, (s.start as number) - clip.trimStart)) / speed,
         end: clip.startTime + (Math.max(0, (s.end as number) - clip.trimStart)) / speed,
         text: (s.text as string).trim(),
+        words: (s.words ?? [])
+          .filter((w) => w && typeof w.start === 'number' && typeof w.end === 'number')
+          .map((w) => ({
+            word: String(w.word ?? ''),
+            start: clip.startTime + (Math.max(0, (w.start as number) - clip.trimStart)) / speed,
+            end: clip.startTime + (Math.max(0, (w.end as number) - clip.trimStart)) / speed,
+          })),
       }))
       .filter((s) => s.end > s.start)
       .map((s) => ({ ...s, start: Math.max(clip.startTime, s.start), end: Math.min(clipEnd, s.end) }))
@@ -3934,6 +3942,22 @@ export function TimelineEditor({
                 {(timeline.subtitles?.length ?? 0) > 0 && (
                   <button
                     type="button"
+                    className={`timeline-editor__subtitle-btn${(timeline.subtitles ?? []).some((c) => c.karaoke) ? ' timeline-editor__subtitle-btn--on' : ''}`}
+                    title={(timeline.subtitles ?? []).some((c) => (c.words?.length ?? 0) > 0) ? '卡拉OK：全部字幕逐字点亮（需词级时间戳，选中单条也可单独切换）' : '卡拉OK：当前字幕没有词级时间戳，重新生成智能字幕可获得'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const tl = timelineRef.current;
+                      const anyOn = (tl.subtitles ?? []).some((c) => c.karaoke);
+                      const tl2 = { ...tl, subtitles: (tl.subtitles ?? []).map((c) => (c.words?.length ?? 0) > 0 ? { ...c, karaoke: !anyOn } : c) };
+                      setTimeline(tl2);
+                    }}
+                  >
+                    唱
+                  </button>
+                )}
+                {(timeline.subtitles?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
                     className="timeline-editor__subtitle-btn"
                     title="清空所有字幕"
                     onClick={(e) => { e.stopPropagation(); handleSubClear(); }}
@@ -3972,7 +3996,23 @@ export function TimelineEditor({
                       }}
                     />
                   ) : (
-                    <span className="timeline-editor__subtitle-text" title={cue.text}>{cue.text}</span>
+                    <>
+                      {cue.karaoke && (
+                        <span
+                          className="timeline-editor__subtitle-karaoke timeline-editor__subtitle-karaoke--badge"
+                          title="卡拉OK模式（逐字点亮）"
+                        >唱</span>
+                      )}
+                      <span className="timeline-editor__subtitle-text" title={cue.text}>{cue.text}</span>
+                    </>
+                  )}
+                  {selected && !editingSubId && (cue.words?.length ?? 0) > 0 && (
+                    <button
+                      className={`timeline-editor__subtitle-karaoke-toggle${cue.karaoke ? ' timeline-editor__subtitle-karaoke-toggle--on' : ''}`}
+                      title={cue.karaoke ? '关闭卡拉OK逐字高亮' : '开启卡拉OK逐字高亮（需词级时间戳）'}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); setTimeline(setSubtitleKaraoke(timelineRef.current, cue.id, !cue.karaoke)); }}
+                    >唱</button>
                   )}
                   <div
                     className="timeline-editor__subtitle-resize"

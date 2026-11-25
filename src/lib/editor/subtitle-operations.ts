@@ -11,6 +11,12 @@ export interface TranscriptionSegment {
   text: string;
 }
 
+export interface TranscriptionWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
 function newCueId(): string {
   return 'sub-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
@@ -40,6 +46,22 @@ function splitLongCue(cue: SubtitleCue, maxChars: number, maxDur: number): Subti
   const dur = cue.endTime - cue.startTime;
   const total = parts.reduce((s, p) => s + p.length, 0) || 1;
   let t = cue.startTime;
+  // 词级时间戳按字符占比切分到各分句；保证每分句 ≥1 词（卡拉OK数据随字幕保留）
+  const cueWords = cue.words ?? [];
+  const bounds: number[] = [];
+  {
+    const nWords = cueWords.length;
+    const nParts = parts.length;
+    let cum = 0;
+    for (let k = 0; k < nParts; k += 1) {
+      if (k === nParts - 1) { bounds.push(nWords); break; }
+      cum += parts[k].length;
+      const ideal = Math.round((cum / total) * nWords);
+      const lo = k === 0 ? 1 : bounds[k - 1] + 1; // 当前分句至少1词
+      const hi = nWords - (nParts - 1 - k); // 给后面每个分句至少留1词
+      bounds.push(Math.max(lo, Math.min(hi, ideal)));
+    }
+  }
   return parts.map((p, idx) => {
     const segDur = idx === parts.length - 1 ? cue.endTime - t : (dur * p.length) / total;
     const c: SubtitleCue = {
@@ -49,6 +71,9 @@ function splitLongCue(cue: SubtitleCue, maxChars: number, maxDur: number): Subti
       endTime: Math.round((t + Math.max(0.2, segDur)) * 100) / 100,
       clipId: cue.clipId,
       trackId: cue.trackId,
+      words: cueWords.length > 0
+        ? cueWords.slice(idx === 0 ? 0 : bounds[idx - 1], bounds[idx])
+        : undefined,
     };
     t += segDur;
     return c;
@@ -62,7 +87,7 @@ function splitLongCue(cue: SubtitleCue, maxChars: number, maxDur: number): Subti
  */
 export function importTranscriptionSubtitles(
   timeline: Timeline,
-  segments: TranscriptionSegment[],
+  segments: Array<TranscriptionSegment & { words?: TranscriptionWord[] }>,
   offset = 0,
   source?: { clipId?: string; trackId?: string },
   opts?: { maxChars?: number; maxDuration?: number },
@@ -75,6 +100,7 @@ export function importTranscriptionSubtitles(
       start: Math.max(0, s.start + offset),
       end: Math.max(0.2, s.end + offset),
       text: s.text.trim(),
+      words: s.words,
     }))
     .sort((a, b) => a.start - b.start);
   if (clean.length === 0) return { timeline, added: 0 };
@@ -82,7 +108,7 @@ export function importTranscriptionSubtitles(
   // 先按重叠区间移除同片段来源的旧字幕（重新生成=覆盖）
   const incoming = clean.flatMap((s) =>
     splitLongCue(
-      { id: newCueId(), text: s.text, startTime: s.start, endTime: s.end, clipId: source?.clipId, trackId: source?.trackId },
+      { id: newCueId(), text: s.text, startTime: s.start, endTime: s.end, clipId: source?.clipId, trackId: source?.trackId, words: s.words?.map((w) => ({ word: w.word, start: w.start + offset, end: w.end + offset })) },
       maxChars,
       maxDur,
     ),
@@ -150,4 +176,42 @@ export function subtitlesToSrt(timeline: Timeline): string {
     return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms, 3)}`;
   };
   return subs.map((c, i) => `${i + 1}\n${fmt(c.startTime)} --> ${fmt(c.endTime)}\n${c.text}\n`).join('\n');
+}
+
+/** 切换某条字幕的卡拉OK模式 */
+export function setSubtitleKaraoke(timeline: Timeline, cueId: string, karaoke: boolean): Timeline {
+  const subs = (timeline.subtitles ?? []).map((c) => (c.id === cueId ? { ...c, karaoke } : c));
+  return { ...timeline, subtitles: subs };
+}
+
+/** 播放头时刻某条字幕中已读到的词数（卡拉OK逐字高亮） */
+export function karaokeWordProgress(cue: SubtitleCue, time: number): number {
+  const words = cue.words ?? [];
+  let n = 0;
+  for (const w of words) {
+    if (time >= w.end) n += 1;
+    else break;
+  }
+  return n;
+}
+
+
+/** 卡拉OK渲染分段：把字幕文本按词切分并标记播放头已读到的词（预览逐字点亮） */
+export function karaokeSegments(cue: SubtitleCue, time: number): Array<{ text: string; active: boolean }> {
+  const words = cue.words ?? [];
+  if (words.length === 0) return [{ text: cue.text, active: false }];
+  const done = karaokeWordProgress(cue, time);
+  const out: Array<{ text: string; active: boolean }> = [];
+  // whisper 词 token 有时自带前导空格（英文）；缺失时补空格避免粘连，中文逐字直接相邻
+  const needsSpace = (prev: string, next: string): boolean => {
+    if (!prev || !next) return false;
+    const a = prev[prev.length - 1];
+    const b = next[0];
+    return /[A-Za-z0-9]/.test(a) && /[A-Za-z0-9]/.test(b);
+  };
+  words.forEach((w, i) => {
+    const prevText = out.length > 0 ? out[out.length - 1].text : '';
+    out.push({ text: (needsSpace(prevText, w.word) ? ' ' : '') + w.word, active: i < done });
+  });
+  return out;
 }

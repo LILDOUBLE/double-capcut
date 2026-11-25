@@ -24599,6 +24599,43 @@ input[type='range']::-moz-range-track {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
+/* 卡拉OK逐字高亮（预览） */
+.timeline-viewer__subtitle-word--active {
+  color: #ffd54a;
+}.timeline-editor__subtitle-karaoke-toggle {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  line-height: 1;
+  font-size: 11px;
+  color: #cfe0ff;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0;
+  z-index: 2;
+}
+.timeline-editor__subtitle-karaoke-toggle--on {
+  color: #1d2430;
+  background: #ffd54a;
+  border-color: #ffd54a;
+}
+.timeline-editor__subtitle-karaoke--badge {
+  font-size: 10px;
+  color: #ffd54a;
+  margin-right: 4px;
+  flex: none;
+}
+.timeline-editor__subtitle-btn--on {
+  color: #1d2430;
+  background: #ffd54a;
+  border-color: #ffd54a;
+}
+
 /* ---- 剪映式淡入淡出角标（选中片段左上/右上） ---- */
 .clip-card__fade-corner {
   position: absolute;

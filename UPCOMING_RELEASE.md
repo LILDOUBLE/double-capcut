@@ -34,6 +34,14 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - DB：clips 表 6 新列（crop_top/crop_bottom/crop_left/crop_right/blur/sharpen），52 列 upsert；往返测试 3 个；定向 176 全绿
 
 
+## 第九批 9D：卡拉OK字幕 **(in progress)**
+
+- **词级时间戳贯通**：智能字幕导入保留 whisper 词级 `words`（绝对时间线秒）；长句自动拆分时词按字符占比随分句分配，保证每句 ≥1 词、不重不漏
+- **卡拉OK开关**：字幕块单条选中显示「唱」切换按钮；字幕轨道头「唱」按钮一键全轨开/关（仅有词级时间戳的字幕生效）；开启的字幕块显示黄色「唱」角标
+- **预览逐字点亮**：播放器字幕叠加按播放头逐字变黄（`karaokeSegments`，英文词自动补空格、中文逐字相邻、无词时间戳回退整句）
+- **导出烧录**：ASS `\k<厘秒>` 逐字标签 + 配色（未读白、已读黄，与预览一致），ffmpeg 抽帧 1.2s/3.8s 视觉验证逐字点亮正确
+- 测试：`tests/lib/editor/karaoke-subtitles.test.ts` 7 用例（导入offset、开关、进度、空格、回退、拆分分配、SRT兼容）；定向 183 全绿；tsc 干净
+
 ## Highlights
 
 - **Director tab:** script-to-Seedance 2.5 shotlist with takes, nested Edit folders, shot-size coverage, and a camera Life slider for filmic moves

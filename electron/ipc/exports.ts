@@ -15,6 +15,9 @@ interface ExportSubtitleCue {
   start: number;
   end: number;
   text: string;
+  /** 卡拉OK：词级时间（绝对时间线秒）；导出转 ASS \k 逐字点亮 */
+  words?: Array<{ word: string; start: number; end: number }>;
+  karaoke?: boolean;
 }
 
 interface ExportParams {
@@ -392,13 +395,30 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       '',
       '[V4+ Styles]',
       'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-      'Style: Default,Microsoft YaHei,58,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,60,60,60,134',
+      'Style: Default,Microsoft YaHei,58,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,60,60,60,134',
       '',
       '[Events]',
       'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
       ...subs
         .sort((a, b) => a.start - b.start)
-        .map((c) => `Dialogue: 0,${fmtAssTime(c.start)},${fmtAssTime(c.end)},Default,,0,0,0,,${esc(c.text.trim())}`),
+        .map((c) => {
+          const ws = c.karaoke ? (c.words ?? []).filter((w) => w.end > w.start) : [];
+          let body: string;
+          if (ws.length > 0) {
+            // \k<centiseconds> 让每个词按自身时间点亮（SecondaryColour=已读色）
+            let prevEnd = c.start;
+            body = ws
+              .map((w) => {
+                const cs = Math.max(1, Math.round((w.end - Math.max(prevEnd, w.start)) * 100));
+                prevEnd = Math.max(prevEnd, w.end);
+                return `{\\k${cs}}${esc(w.word)}`;
+              })
+              .join('');
+          } else {
+            body = esc(c.text.trim());
+          }
+          return `Dialogue: 0,${fmtAssTime(c.start)},${fmtAssTime(c.end)},Default,,0,0,0,,${body}`;
+        }),
       '',
     ].join('\n');
     const assName = `.cinegen-subs-${jobId}.ass`;

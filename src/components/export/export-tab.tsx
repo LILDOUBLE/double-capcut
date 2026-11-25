@@ -72,7 +72,7 @@ export function ExportTab() {
         fps,
         clips: exportClips,
         totalDuration,
-        subtitles: (activeTimeline.subtitles ?? []).map((c) => ({ start: c.startTime, end: c.endTime, text: c.text })),
+        subtitles: (activeTimeline.subtitles ?? []).map((c) => ({ start: c.startTime, end: c.endTime, text: c.text, words: c.words, karaoke: c.karaoke })),
       });
       dispatch({ type: 'ADD_EXPORT', exportJob: job });
     } catch (error) {

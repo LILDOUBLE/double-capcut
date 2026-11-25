@@ -180,6 +180,10 @@ export interface SubtitleCue {
   endTime: number;
   clipId?: string;   // 来源片段（重新生成时可对齐）
   trackId?: string;  // 来源轨道
+  /** 词级时间戳（卡拉OK逐字高亮；时间为时间线秒） */
+  words?: Array<{ word: string; start: number; end: number }>;
+  /** 卡拉OK模式：播放时逐字点亮 */
+  karaoke?: boolean;
 }
 
 export interface Timeline {
