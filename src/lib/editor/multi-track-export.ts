@@ -13,6 +13,7 @@ import { colorEqFilterForClip, colorKeyframeMidpoint, colorKeyframes } from './c
 import { hasPerspective3d, perspective3dFilterExpr } from './perspective3d';
 import { vidstabTransformFilter, vidstabDetectFilter, stabTrfName, type StabilizeJob } from './stabilize';
 import { frameInterpolationActive, minterpolateFilter } from './frame-interp';
+import { duckWindowsForClip, duckEnvelopeExpr, type DuckWindow } from './ducking-export';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from './color-wheels';
 import { planTrackLayout } from './multi-track-plan';
 import { planXfadeEdges, buildXfadeGraph } from './xfade-plan';
@@ -49,6 +50,10 @@ export interface ExportClipPayload {
   /** 9O 防抖强度：1=推荐 2=最稳（导出 vidstab 双遍；trf 文件由 IPC 层预扫描生成） */
   stabilize?: 0 | 1 | 2;
   frameInterpolation?: 0 | 1 | 2;
+  /** 9Q 该片段所在轨开启自动闪避（音乐轨） */
+  trackDucking?: boolean;
+  /** 9Q 该片段所在轨是对话避让目标 */
+  trackIsDuckTarget?: boolean;
   colorPreset?: string; curves?: string;
   colorWheels?: string; lutPath?: string;
   flipH?: boolean;
@@ -217,7 +222,7 @@ export function buildClipVisualFilters(
 /** 单片段音频滤镜链（变速/音调/效果链/音量包络/声像/淡入淡出；不含输入裁剪） */
 export function buildClipAudioFilters(
   clip: ExportClipPayload,
-  opts: { speed: number; fadeIn: number; fadeOut: number; segDur: number },
+  opts: { speed: number; fadeIn: number; fadeOut: number; segDur: number; duckWindows?: DuckWindow[] },
 ): string[] {
   const { speed, fadeIn, fadeOut, segDur } = opts;
   const volume = clip.volume ?? 1;
@@ -249,6 +254,12 @@ export function buildClipAudioFilters(
     audioFilters.push(`volume=${(volKeys[0]!.value * volume).toFixed(4)}`);
   } else if (volume !== 1) {
     audioFilters.push(`volume=${volume}`);
+  }
+  // 9Q 自动闪避：对话轨有声时整段压低到 30%（250ms 梯形斜坡，与预览引擎一致）。
+  // 放在音量关键帧之后 → 两个 volume 表达式滤镜相乘，关键帧包络仍有效。
+  if (opts.duckWindows && opts.duckWindows.length > 0) {
+    const dExpr = duckEnvelopeExpr(opts.duckWindows);
+    if (dExpr) audioFilters.push(`volume='${dExpr}':eval=frame`);
   }
   const panV = clip.pan ?? 0;
   if (panV !== 0) {
@@ -335,6 +346,10 @@ export function buildMultiTrackGraph(
   })();
 
   // 分段：v/a 成对（concat 要求 [v][a] 交替）；clipIdx=undefined 表示黑底空隙
+  // 9Q 对话轨区间（避让目标、未静音轨上有声片段）：所有开启 ducking 的轨统一避让这些区间
+  const dialogueIntervals: Array<[number, number]> = [...visualClips, ...audioClips]
+    .filter((c) => c.trackIsDuckTarget && !c.trackMuted && c.type !== 'image' && !c.soundEffect)
+    .map((c) => [c.startTime + Math.min(c.fadeIn ?? 0, 0.25), c.startTime + c.duration] as [number, number]);
   const segs: Array<{ v: string; a: string; clipIdx?: number }> = [];
   let silenceSeq = 0;
   const emitGap = (dur: number) => {
@@ -361,7 +376,8 @@ export function buildMultiTrackGraph(
       segs.push({ v: `[vB${k}]`, a: `[aB${k}]`, clipIdx: k });
     } else {
       const tv = clip.trackVolume ?? 1;
-      let af = buildClipAudioFilters(clip, { speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration });
+      let af = buildClipAudioFilters(clip, { speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration,
+        duckWindows: clip.trackDucking ? duckWindowsForClip(dialogueIntervals, clip.startTime, clip.duration) : undefined });
       if (Math.abs(tv - 1) > 0.001) af = af.concat(`volume=${tv.toFixed(4)}`);
       if (af.length === 0) af = ['anull'];
       filterParts.push(`[${idx}:a]${af.join(',')},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aB${k}]`);
@@ -430,7 +446,8 @@ export function buildMultiTrackGraph(
   audioClips.forEach((clip, j) => {
     const idx = inputs.length;
     inputs.push({ path: clip.inputPath, ss: clip.trimStart, t: clip.duration * (clip.speed || 1) });
-    let af = buildClipAudioFilters(clip, { speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration });
+    let af = buildClipAudioFilters(clip, { speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration,
+      duckWindows: clip.trackDucking ? duckWindowsForClip(dialogueIntervals, clip.startTime, clip.duration) : undefined });
     if (clip.trackMuted) af = [`volume=0`];
     else if (af.length === 0) af = ['anull'];
     else if (clip.trackVolume !== undefined && Math.abs(clip.trackVolume - 1) > 0.001) {

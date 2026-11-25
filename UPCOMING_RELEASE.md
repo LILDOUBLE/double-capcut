@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 26, 2026 (9P 智能补帧)
+> **Last updated:** November 26, 2026 (9Q 导出侧自动闪避)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -132,6 +132,12 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 ---
 
 ## New Features
+
+### 9Q 自动闪避（Ducking）导出真渲染 **(committed)**
+- 此前「闪/话」闪避只在预览生效，导出成片不压低；现在导出对齐预览：开启「闪」的轨上所有片段，在「话」轨有声期间自动压低到 30%（250ms 梯形斜坡）
+- 实现：`ducking-export.ts` 生成 ffmpeg `volume='if(lt(t,…)…)':eval=frame` 梯形包络表达式；单条音乐被多段对话切割时自动合并窗口（间隙 <500ms 斜坡不重叠）；对话区间跳过片段 fade-in 头部，与预览引擎一致
+- 对话轨静音、无对话、音乐轨未开闪避时零开销；音量关键帧与 duck 包络相乘共存
+- 验证：`ducking-export.test.ts` 9 用例；应用同款表达式 ffmpeg 实测压低 10.5dB（0.3x 理论 10.46dB）、结束后恢复
 
 ### 9P 智能补帧 **(committed)**
 - 检查器·画面页新增「智能补帧（慢放导出时生效）」三档（关闭/标准/丝滑），对标剪映变速「优」/丝滑慢动作；仅视频片段显示

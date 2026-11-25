@@ -60,6 +60,8 @@ export function ExportTab() {
         includeOwnAudio: visualType === 'video' ? !hasValidLinkedAudio : undefined,
         trackMuted: track?.muted ?? false,
         trackVolume: track?.volume ?? 1,
+        trackDucking: track?.ducking ?? false,
+        trackIsDuckTarget: track?.isDuckTarget ?? false,
         fadeIn: clip.fadeIn ?? 0,
         fadeOut: clip.fadeOut ?? 0,
         opacity: clip.opacity ?? 1,

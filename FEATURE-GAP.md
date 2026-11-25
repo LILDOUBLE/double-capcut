@@ -35,7 +35,7 @@
 - ✅ 音量(%)、淡入淡出、音调、变速常规/曲线(保音调)、人声分离开关、10 款音效、波形显示
 - 🟡 人声分离是 BiquadFilter 近似（剪映是模型级）
 - ✅ 声像 Panning（Clip.pan -1~1，预览 StereoPannerNode，导出 ffmpeg pan 实测 L-12dB/R原音量；单声道素材先 aformat 转立体声）
-- ✅ 自动闪避 Ducking（轨道头「闪」=音乐轨自动压低 /「话」=对话目标轨，预览引擎平滑压低；导出侧多轨混音 ducking 后续批补）
+- ✅ 自动闪避 Ducking（轨道头「闪」=音乐轨自动压低 /「话」=对话目标轨，预览引擎平滑压低；9Q 导出侧已补：音乐轨片段挂 `volume='if(lt(t,…)…0.3…)':eval=frame` 梯形包络（30% 电平/250ms 斜坡与预览一致），单条音乐被多段对话切割自动合并窗口（<500ms 间隙），对话轨静音/无对话不生效，ffmpeg 实测压低 10.5dB≈理论 10.46dB）
 - ✅ 音频效果链：EQ 低/中/高(dB)、压缩、混响、降噪、人声分离（9B：检查器「音频效果」段；预览 WebAudio Biquad/DynamicsCompressor/feedback-delay 链，导出 ffmpeg bass/equalizer/treble/acompressor/aecho 多抽头实测；audio-fx.ts 预览导出同源）
 - 🟡 降噪：近似（highpass 去低频 rumble；OpenReel 三段式/AI 降噪待接模型）
 - ✅ 智能踩点（9E：beat-detect.ts 波形包络 onset-flux+自相关节拍间隔，自动踩点I 近似；选中音频右键生成节拍标记）
