@@ -42,6 +42,7 @@ interface ExportParams {
     pitch?: number;
     pan?: number;
     denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number;
+    cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
     flipH?: boolean;
     flipV?: boolean;
     posX?: number;
@@ -208,6 +209,17 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
         videoFilters.push(`rotate=${(rot * Math.PI / 180).toFixed(5)}:fillcolor=black`);
       }
     }
+    // 9C 画面裁剪：裁掉四边后 scale 回原幅（剪映裁剪=裁后放大）
+    {
+      const ct = Math.max(0, Math.min(0.45, clip.cropTop ?? 0));
+      const cb = Math.max(0, Math.min(0.45, clip.cropBottom ?? 0));
+      const cl = Math.max(0, Math.min(0.45, clip.cropLeft ?? 0));
+      const cr = Math.max(0, Math.min(0.45, clip.cropRight ?? 0));
+      if (ct + cb + cl + cr > 0.001) {
+        videoFilters.push(`crop=w='iw*(1-${(cl + cr).toFixed(4)})':h='ih*(1-${(ct + cb).toFixed(4)})':x='iw*${cl.toFixed(4)}':y='ih*${ct.toFixed(4)}'`);
+        videoFilters.push('scale=-2:-2');
+      }
+    }
     // 剪映式调色（亮度/对比度/饱和度）
     {
       const br = clip.brightness ?? 0;
@@ -221,6 +233,16 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       if (Math.abs(tp) > 0.01) {
         const d = tp * 0.2;
         videoFilters.push(`colorbalance=rm=${d.toFixed(3)}:bm=${(-d).toFixed(3)}`);
+      }
+    }
+    // 9C 模糊/锐化
+    {
+      const bl = clip.blur ?? 0;
+      if (bl > 0.05) videoFilters.push(`gblur=sigma=${(bl / 3).toFixed(3)}`);
+      const sh = clip.sharpen ?? 0;
+      if (sh > 0.01) {
+        const amount = Math.round(sh * 2);
+        videoFilters.push(`unsharp=5:5:${amount}:5:5:${Math.round(amount / 2)}`);
       }
     }
     // 入场/出场动画：导出按淡化近似（几何运动只在预览渲染，与转场同策略）

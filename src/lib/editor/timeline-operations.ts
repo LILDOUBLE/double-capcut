@@ -1486,7 +1486,7 @@ export function createSyncedTimeline(
 export function updateClipProperties(
   timeline: Timeline,
   clipId: string,
-  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'mixMode' | 'maskType' | 'maskFeather' | 'maskInvert' | 'speedMode' | 'voiceMode' | 'cutoutMode' | 'cutoutBgColor' | 'soundEffect' | 'pitch' | 'pan' | 'denoise' | 'eqLow' | 'eqMid' | 'eqHigh' | 'compress' | 'reverb'>>,
+  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'mixMode' | 'maskType' | 'maskFeather' | 'maskInvert' | 'speedMode' | 'voiceMode' | 'cutoutMode' | 'cutoutBgColor' | 'soundEffect' | 'pitch' | 'pan' | 'denoise' | 'eqLow' | 'eqMid' | 'eqHigh' | 'compress' | 'reverb' | 'cropTop' | 'cropBottom' | 'cropLeft' | 'cropRight' | 'blur' | 'sharpen'>>,
 ): Timeline {
   const clip = timeline.clips.find((c) => c.id === clipId);
   const linkedIds = new Set(getLinkedIds(clip));

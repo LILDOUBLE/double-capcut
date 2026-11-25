@@ -51,6 +51,15 @@ export interface Clip {
   volume: number;         // 0–2, default 1 (1 = unity, >1 = boost)
   /** 声像 -1(左)..1(右)，0 居中（预览 StereoPanner，导出 pan 滤镜） */
   pan?: number;
+  /** 画面裁剪（9C，剪映式）：四边裁掉比例 0..0.9，裁后放大回原幅 */
+  cropTop?: number;
+  cropBottom?: number;
+  cropLeft?: number;
+  cropRight?: number;
+  /** 画面模糊 0..20px（预览 blur(px)，导出 gblur） */
+  blur?: number;
+  /** 画面锐化 0..1（导出 unsharp，预览 contrast 近似） */
+  sharpen?: number;
   /** 音频效果链（9B，剪映式）：降噪 / EQ 低中高(dB) / 压缩 / 混响 0..1 */
   denoise?: boolean;
   eqLow?: number;

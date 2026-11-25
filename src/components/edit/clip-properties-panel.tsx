@@ -39,6 +39,12 @@ interface ClipUpdate {
   eqHigh?: number;
   compress?: boolean;
   reverb?: number;
+  cropTop?: number;
+  cropBottom?: number;
+  cropLeft?: number;
+  cropRight?: number;
+  blur?: number;
+  sharpen?: number;
   contrast?: number;
   saturate?: number;
 }
@@ -680,6 +686,72 @@ export function ClipPropertiesPanel({
 
       {/* ============ 调色页 ============ */}
       {show === 'color' && !isAudio && (
+
+        <>
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">裁剪/模糊</div>
+            <SliderRow
+              label="上"
+              min={0}
+              max={0.45}
+              step={0.01}
+              value={clip.cropTop ?? 0}
+              decimals={2}
+              onChange={(v) => update({ cropTop: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="下"
+              min={0}
+              max={0.45}
+              step={0.01}
+              value={clip.cropBottom ?? 0}
+              decimals={2}
+              onChange={(v) => update({ cropBottom: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="左"
+              min={0}
+              max={0.45}
+              step={0.01}
+              value={clip.cropLeft ?? 0}
+              decimals={2}
+              onChange={(v) => update({ cropLeft: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="右"
+              min={0}
+              max={0.45}
+              step={0.01}
+              value={clip.cropRight ?? 0}
+              decimals={2}
+              onChange={(v) => update({ cropRight: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="模糊"
+              min={0}
+              max={20}
+              step={0.5}
+              value={clip.blur ?? 0}
+              decimals={1}
+              onChange={(v) => update({ blur: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="锐化"
+              min={0}
+              max={1}
+              step={0.05}
+              value={clip.sharpen ?? 0}
+              decimals={2}
+              onChange={(v) => update({ sharpen: v || undefined })}
+              defaultValue={0}
+            />
+          </div>
+
         <div className="clip-properties-panel__section">
           <div className="clip-properties-panel__section-title">调色</div>
           <SliderRow
@@ -729,6 +801,7 @@ export function ClipPropertiesPanel({
             重置调色
           </button>
         </div>
+        </>
       )}
 
       {/* ============ 画面页附加：混合模式 + 蒙版（剪映"画面→混合模式/抠像蒙版"） ============ */}

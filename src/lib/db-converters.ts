@@ -190,6 +190,12 @@ export function clipFromRow(
     eqHigh: num(row['eq_high'], 0) || undefined,
     compress: num(row['compress'], 0) === 1 || undefined,
     reverb: num(row['reverb'], 0) || undefined,
+    cropTop: num(row['crop_top'], 0) || undefined,
+    cropBottom: num(row['crop_bottom'], 0) || undefined,
+    cropLeft: num(row['crop_left'], 0) || undefined,
+    cropRight: num(row['crop_right'], 0) || undefined,
+    blur: num(row['blur'], 0) || undefined,
+    sharpen: num(row['sharpen'], 0) || undefined,
     keyframes,
     linkedClipIds: (() => {
       const raw = row['linked_clip_id'] ?? row['linked_clip_ids'];
@@ -442,6 +448,12 @@ export function clipToRow(clip: Clip, timelineId: string): Record<string, unknow
     eq_high: clip.eqHigh ?? 0,
     compress: clip.compress ? 1 : 0,
     reverb: clip.reverb ?? 0,
+    crop_top: clip.cropTop ?? 0,
+    crop_bottom: clip.cropBottom ?? 0,
+    crop_left: clip.cropLeft ?? 0,
+    crop_right: clip.cropRight ?? 0,
+    blur: clip.blur ?? 0,
+    sharpen: clip.sharpen ?? 0,
   };
 }
 

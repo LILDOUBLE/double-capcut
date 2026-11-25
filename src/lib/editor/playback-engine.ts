@@ -874,7 +874,28 @@ export class PlaybackEngine {
       el.style.transformOrigin = tv.origin ?? '';
       // 蒙版与转场裁剪共存：优先转场裁剪（转场期更短暂）
       const mask = maskVisual(entry.clip.maskType, entry.clip.maskFeather ?? 0, entry.clip.maskInvert ?? false);
-      el.style.clipPath = tv.clipPath ?? mask.clipPath ?? '';
+      {
+        // 9C 画面裁剪（剪映=裁后放大回原幅）；与转场/蒙版的 inset clipPath 合并内缩
+        const c = entry.clip;
+        const ct = Math.max(0, Math.min(0.45, c.cropTop ?? 0)) * 100;
+        const cb = Math.max(0, Math.min(0.45, c.cropBottom ?? 0)) * 100;
+        const cl = Math.max(0, Math.min(0.45, c.cropLeft ?? 0)) * 100;
+        const cr = Math.max(0, Math.min(0.45, c.cropRight ?? 0)) * 100;
+        const other = tv.clipPath ?? mask.clipPath ?? '';
+        const m = /^inset\(([-\d.%\s]+)\)$/.exec(other.trim());
+        if (ct + cb + cl + cr > 0.1 && m) {
+          const nums = m[1].trim().split(/\s+/).map((v) => parseFloat(v));
+          const ot = nums[0] ?? 0;
+          const orr = nums[1] ?? ot;
+          const ob = nums[2] ?? ot;
+          const ol = nums[3] ?? orr;
+          el.style.clipPath = `inset(${(ot + ct).toFixed(1)}% ${(orr + cr).toFixed(1)}% ${(ob + cb).toFixed(1)}% ${(ol + cl).toFixed(1)}%)`;
+        } else if (ct + cb + cl + cr > 0.1) {
+          el.style.clipPath = `inset(${ct.toFixed(1)}% ${cr.toFixed(1)}% ${cb.toFixed(1)}% ${cl.toFixed(1)}%)`;
+        } else {
+          el.style.clipPath = other;
+        }
+      }
       el.style.maskImage = mask.maskImage ?? '';
       el.style.webkitMaskImage = mask.maskImage ?? '';
       el.style.maskComposite = mask.maskComposite ? ('' + mask.maskComposite) as string : '';
@@ -891,6 +912,9 @@ export class PlaybackEngine {
       if (sa !== 0) filterBits.push(`saturate(${(1 + sa).toFixed(3)})`);
       if (tp !== 0) filterBits.push(`sepia(${(Math.abs(tp) * 0.5).toFixed(3)}) hue-rotate(${(tp > 0 ? -18 : 22).toFixed(0)}deg)`);
       if (anim.blurPx > 0.1) filterBits.push(`blur(${anim.blurPx.toFixed(1)}px)`);
+      // 9C 模糊/锐化（锐化预览=对比度增强近似，导出 unsharp）
+      if ((entry.clip.blur ?? 0) > 0.05) filterBits.push(`blur(${(entry.clip.blur ?? 0).toFixed(1)}px)`);
+      if ((entry.clip.sharpen ?? 0) > 0.01) filterBits.push(`contrast(${(1 + (entry.clip.sharpen ?? 0) * 0.15).toFixed(3)})`);
       if (tv.filterExtra) filterBits.push(tv.filterExtra);
       if (entry.clip.cutoutMode && entry.clip.cutoutMode !== 'none') {
         // 抠像预览近似：主体=提高对比+去背景边缘（真实语义需模型分割，见导出注释）

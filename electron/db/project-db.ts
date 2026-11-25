@@ -113,6 +113,7 @@ export interface ClipRow {
   pitch?: number;
   pan?: number;
   denoise?: number; eq_low?: number; eq_mid?: number; eq_high?: number; compress?: number; reverb?: number;
+  crop_top?: number; crop_bottom?: number; crop_left?: number; crop_right?: number; blur?: number; sharpen?: number;
   fade_out?: number;
 }
 
@@ -215,7 +216,7 @@ const VALID_COLUMNS: Record<string, Set<string>> = {
   media_folders: new Set(['project_id', 'name', 'parent_id', 'created_at']),
   timelines: new Set(['project_id', 'name', 'duration', 'created_at', 'subtitles']),
   tracks: new Set(['timeline_id', 'name', 'kind', 'color', 'muted', 'solo', 'locked', 'visible', 'volume', 'ducking', 'is_duck_target', 'sort_order']),
-  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out', 'pos_x', 'pos_y', 'scale', 'rotation', 'anim_in', 'anim_out', 'anim_duration', 'brightness', 'contrast', 'saturate', 'temperature', 'mix_mode', 'mask_type', 'mask_feather', 'mask_invert', 'speed_mode', 'voice_mode', 'cutout_mode', 'cutout_bg_color', 'sound_effect', 'pitch', 'pan', 'denoise', 'eq_low', 'eq_mid', 'eq_high', 'compress', 'reverb']),
+  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out', 'pos_x', 'pos_y', 'scale', 'rotation', 'anim_in', 'anim_out', 'anim_duration', 'brightness', 'contrast', 'saturate', 'temperature', 'mix_mode', 'mask_type', 'mask_feather', 'mask_invert', 'speed_mode', 'voice_mode', 'cutout_mode', 'cutout_bg_color', 'sound_effect', 'pitch', 'pan', 'denoise', 'eq_low', 'eq_mid', 'eq_high', 'compress', 'reverb', 'crop_top', 'crop_bottom', 'crop_left', 'crop_right', 'blur', 'sharpen']),
   keyframes: new Set(['clip_id', 'time', 'property', 'value', 'easing']),
   transitions: new Set(['timeline_id', 'type', 'duration', 'clip_a_id', 'clip_b_id']),
   elements: new Set(['project_id', 'name', 'type', 'description', 'images', 'created_at', 'updated_at']),
@@ -488,8 +489,9 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
         brightness, contrast, saturate, temperature, mix_mode, mask_type,
         mask_feather, mask_invert, speed_mode, voice_mode, cutout_mode,
         cutout_bg_color, sound_effect, pitch, pan,
-        denoise, eq_low, eq_mid, eq_high, compress, reverb)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        denoise, eq_low, eq_mid, eq_high, compress, reverb,
+        crop_top, crop_bottom, crop_left, crop_right, blur, sharpen)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        timeline_id    = excluded.timeline_id,
        track_id       = excluded.track_id,
@@ -582,6 +584,12 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
       row.eq_high ?? 0,
       row.compress ?? 0,
       row.reverb ?? 0,
+      row.crop_top ?? 0,
+      row.crop_bottom ?? 0,
+      row.crop_left ?? 0,
+      row.crop_right ?? 0,
+      row.blur ?? 0,
+      row.sharpen ?? 0,
     ],
   );
 }
