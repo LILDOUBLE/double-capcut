@@ -1,12 +1,18 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 25, 2026 (9M 文字关键帧位移/渐变字色)
+> **Last updated:** November 25, 2026 (9N 3D 透视旋转X/Y)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
 ---
 
+## 3D 透视旋转 X/Y（9N） **(committed)**
+- 画面页「旋转」下方新增「旋转X」「旋转Y」滑杆（±45°，剪映同款范围）：让画面绕水平/垂直轴立体转动（左上/右下倾斜的海报感）。
+- 预览：CSS `perspective(900px) rotateX rotateY`；转场窗口内出现 3D 旋转时 canvas 合成自动回退 DOM（canvas 画不了透视，行为不变）。
+- 导出真渲染：ffmpeg `perspective=sense=destination`，帧尺寸不变，画面四角按同一针孔投影模型（焦距随帧高 1.78×H 等比）投到目的四边形，溢出裁掉——与剪映一致。单轨/多轨两条导出路径共用一个 helper（`perspective3d.ts`）。
+- DB 新列 rotate_x/rotate_y（ALTER 迁移，老项目默认 0）；SQL 守卫同步 61 列。
+- 测试：`perspective3d.test.ts` 12 用例（表达式代入对照数值四边形，抓出投影系数两处 bug）；ffmpeg 真渲染像素验证方向正确；全量 `235 files / 1931 passed`。
 ## 文字关键帧位移 + 渐变字色（9M） **(committed)**
 - 文字/字幕样式条新增「位移」：设 X/Y 偏移（1080p 画布像素），◆ 在**播放头位置**加位移关键帧（可多个，点标签即删）。预览逐帧线性平移；导出 ASS `\move` 逐帧真渲染（ffmpeg 抽帧实测中心 754→954→1154 线性移动）。
 - 新增「渐变字」：选第二色后文字自上而下双色渐变（预览 background-clip:text；导出 ASS 近似取主色——libass 无渐变字）。渐变与描边互斥（CSS 限制）。

@@ -13,6 +13,7 @@ import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
 import { volumeKeyframes, volumeExprFromKeys } from '@/lib/editor/audio-keys';
 import { curvesToFFmpeg, highlightsShadowsFadeToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
 import { colorEqFilterForClip, colorKeyframeMidpoint, colorKeyframes } from '@/lib/editor/color-keys';
+import { hasPerspective3d, perspective3dFilterExpr } from '@/lib/editor/perspective3d';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from '@/lib/editor/color-wheels';
 import { planXfadeEdges, buildXfadeGraph } from '@/lib/editor/xfade-plan';
 import { buildMultiTrackGraph, type ExportClipPayload } from '@/lib/editor/multi-track-export';
@@ -73,6 +74,8 @@ interface ExportParams {
     posY?: number;
     scale?: number;
     rotation?: number;
+    rotateX?: number;
+    rotateY?: number;
     animIn?: string;
     animOut?: string;
     animDuration?: number;
@@ -368,6 +371,11 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       if (Math.abs(rot) > 0.01) {
         videoFilters.push(`rotate=${(rot * Math.PI / 180).toFixed(5)}:fillcolor=black`);
       }
+    }
+    // 9N 3D 透视（剪映旋转 X/Y）：destination 四边形真渲染
+    if (hasPerspective3d(clip.rotateX, clip.rotateY)) {
+      const pf = perspective3dFilterExpr(clip.rotateX, clip.rotateY);
+      if (pf) videoFilters.push(pf);
     }
     // 9C 画面裁剪：裁掉四边后 scale 回原幅（剪映裁剪=裁后放大）
     {

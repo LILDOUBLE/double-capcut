@@ -38,10 +38,10 @@ describe('upsertClip SQL 完整性', () => {
   it('参数数组长度 = 列数', () => {
     const m = /INSERT INTO clips\s*\(([^)]*)\)/s.exec(fn);
     const cols = m![1].split(',').map((s) => s.trim()).filter(Boolean);
-    const arrStart = fn.indexOf('[\n      row.id,');
+    const arrStart = fn.replace(/\r\n/g, '\n').indexOf('[\n      row.id,');
     expect(arrStart).toBeGreaterThan(-1);
-    const arrEnd = fn.indexOf('],\n  );', arrStart);
-    const body = fn.slice(arrStart + 1, arrEnd);
+    const arrEnd = fn.replace(/\r\n/g, '\n').indexOf('],\n  );', arrStart);
+    const body = fn.replace(/\r\n/g, '\n').slice(arrStart + 1, arrEnd);
     // 逗号计数（数组元素 = 顶层逗号 + 1；元素内部无逗号——均为 ?? null / 简单表达式）
     const items = body.split('\n').filter((l) => l.trim().endsWith(','));
     expect(items.length).toBe(cols.length);

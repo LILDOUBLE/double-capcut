@@ -19,6 +19,8 @@ interface ClipUpdate {
   posY?: number;
   scale?: number;
   rotation?: number;
+  rotateX?: number;
+  rotateY?: number;
   animIn?: string;
   animOut?: string;
   animDuration?: number;
@@ -474,6 +476,26 @@ export function ClipPropertiesPanel({
                 defaultValue={0}
                 kfValue={clip.keyframes.some((k) => k.property === 'rotation') ? clip.rotation : undefined}
                 onAddKf={() => handleAddKeyframe('rotation')}
+              />
+              <SliderRow
+                label="旋转X"
+                min={-45}
+                max={45}
+                step={1}
+                value={clip.rotateX ?? 0}
+                unit="°"
+                onChange={(v) => update({ rotateX: v })}
+                defaultValue={0}
+              />
+              <SliderRow
+                label="旋转Y"
+                min={-45}
+                max={45}
+                step={1}
+                value={clip.rotateY ?? 0}
+                unit="°"
+                onChange={(v) => update({ rotateY: v })}
+                defaultValue={0}
               />
               <SliderRow
                 label="不透明度"

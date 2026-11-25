@@ -27,7 +27,7 @@
 - 🟡 智能抠像（预览近似，未接 rembg 逐帧分割）
 - ✅ 锐化、模糊（9C：调色页滑杆，预览 blur/contrast 近似，导出 gblur/unsharp 真实）
 - ✅ 高光/阴影/褪色（9K：调色页滑杆，导出 curves master 点串按序单调化防交叉，ffmpeg 实测通过；预览 brightness/contrast 折算近似）
-- ✅ 裁剪 Crop（9C：四边滑杆 0-45%，预览 inset、导出 crop+scale 裁后放大）；❌ 3D 透视变换
+- ✅ 裁剪 Crop（9C：四边滑杆 0-45%，预览 inset、导出 crop+scale 裁后放大）；✅ 3D 透视变换（9N：旋转X/Y ±45°，预览 CSS perspective(900px)、导出 ffmpeg perspective=sense=destination 同模型针孔投影真渲染，画面四角投到目的四边形）
 - ❌ 视频防抖、智能补帧（光流）
 
 ## 音频
@@ -78,4 +78,4 @@
 5. ~~裁剪 Crop~~（9C 已完成）
 6. ~~文字轨~~ ✅(9G 富样式文字片段)；导出文字轨 ASS 待核
 7. 预览特效整体 GPU shader 化 / WebGL（9H 已转场先行）
-8. 剪映全量转场库（1100+）、3D 透视、防抖、补帧
+8. 剪映全量转场库（1100+）、防抖、补帧

@@ -10,6 +10,7 @@ import { audioFxToFFmpeg } from './audio-fx';
 import { volumeKeyframes, volumeExprFromKeys } from './audio-keys';
 import { curvesToFFmpeg, highlightsShadowsFadeToFFmpeg, parseCurves } from './color-grades';
 import { colorEqFilterForClip, colorKeyframeMidpoint, colorKeyframes } from './color-keys';
+import { hasPerspective3d, perspective3dFilterExpr } from './perspective3d';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from './color-wheels';
 import { planTrackLayout } from './multi-track-plan';
 import { planXfadeEdges, buildXfadeGraph } from './xfade-plan';
@@ -58,6 +59,8 @@ export interface ExportClipPayload {
   contrast?: number;
   saturate?: number;
   mixMode?: string;
+  rotateX?: number;
+  rotateY?: number;
   /** 主轨视频片段是否携带自身音轨（无有效联动音频片段时=true）；多轨音频规划用 */
   includeOwnAudio?: boolean;
   /** 所在轨静音（预览 mutedTrackIds 对齐） */
@@ -107,6 +110,16 @@ export function buildClipVisualFilters(
     if (Math.abs(rot) > 0.01) {
       if (alphaOpacity) videoFilters.push('format=yuva420p');
       videoFilters.push(`rotate=${(rot * Math.PI / 180).toFixed(5)}:fillcolor=${alphaOpacity ? 'black@0.0' : 'black'}`);
+    }
+  }
+  {
+    // 9N 3D 透视（剪映旋转 X/Y）：destination 四边形，帧尺寸不变，溢出裁掉（与剪映一致）
+    if (hasPerspective3d(clip.rotateX, clip.rotateY)) {
+      const pf = perspective3dFilterExpr(clip.rotateX, clip.rotateY);
+      if (pf) {
+        if (alphaOpacity) videoFilters.push('format=yuva420p');
+        videoFilters.push(pf);
+      }
     }
   }
   {

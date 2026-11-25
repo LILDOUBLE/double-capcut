@@ -205,6 +205,8 @@ export function clipFromRow(
     highlights: (row['highlights'] as number | null) ?? undefined,
     shadows: (row['shadows'] as number | null) ?? undefined,
     fadeAmount: (row['fade_amount'] as number | null) ?? undefined,
+    rotateX: (row['rotate_x'] as number | null) || undefined,
+    rotateY: (row['rotate_y'] as number | null) || undefined,
     keyframes,
     linkedClipIds: (() => {
       const raw = row['linked_clip_id'] ?? row['linked_clip_ids'];
@@ -477,6 +479,8 @@ export function clipToRow(clip: Clip, timelineId: string): Record<string, unknow
     highlights: clip.highlights ?? null,
     shadows: clip.shadows ?? null,
     fade_amount: clip.fadeAmount ?? null,
+    rotate_x: clip.rotateX ?? 0,
+    rotate_y: clip.rotateY ?? 0,
   };
 }
 

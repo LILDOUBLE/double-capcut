@@ -90,6 +90,10 @@ export interface Clip {
   posY?: number;
   scale?: number;
   rotation?: number;
+  /** 9N 3D 透视：绕 X 轴俯仰角（度，-60..60，预览 CSS perspective，导出 ffmpeg perspective） */
+  rotateX?: number;
+  /** 9N 3D 透视：绕 Y 轴偏航角（度，-60..60） */
+  rotateY?: number;
   /** 剪映式入场/出场动画（预设 id，见 clip-animation.ts） */
   animIn?: string;
   animOut?: string;
@@ -129,7 +133,7 @@ export interface Clip {
 
 export interface Keyframe {
   time: number;       // relative to clip's visible window (0 = 可见窗口首帧)
-  property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'maskFeather';
+  property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation' | 'rotateX' | 'rotateY' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'maskFeather';
   value: number;
   /** 到达本关键帧这一段的缓动曲线（见 easing.ts；缺省=线性，旧数据兼容） */
   easing?: string;

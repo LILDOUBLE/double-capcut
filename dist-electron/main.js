@@ -1,4 +1,4 @@
-import "./main-CRotFPmz.js";
+import "./main-B6OLsTAu.js";
 import "electron";
 import "node:fs/promises";
 import "node:fs";

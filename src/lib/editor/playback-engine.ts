@@ -13,6 +13,7 @@ import { clipAnimVisual } from './clip-animation';
 import { findSoundEffect } from './sound-effects';
 import { buildAudioFxChain, audioFxActive, clipAudioFx, type AudioFxChain } from './audio-fx';
 import { curvesActive, curvePreviewFilters, highlightsShadowsFadePreviewFilters } from './color-grades';
+import { perspective3dCss } from './perspective3d';
 import { colorWheelsActive, colorWheelsToCss } from './color-wheels';
 import type { SoundEffectPreset } from './sound-effects';
 import { toFileUrl } from '@/lib/utils/file-url';
@@ -890,7 +891,8 @@ export class PlaybackEngine {
       const rot = interpolateProperty(entry.clip, 'rotation', clipTime, entry.clip.rotation ?? 0) + anim.rotation;
       const move = posX !== 0 || posY !== 0 ? ` translate(${(posX * 100).toFixed(2)}%, ${(posY * 100).toFixed(2)}%)` : '';
       const spin = rot !== 0 ? ` rotate(${rot.toFixed(2)}deg)` : '';
-      el.style.transform = `${move}scale(${scaleX}, ${scaleY})${spin}${tv.extraTransform ? ` ${tv.extraTransform}` : ''}`;
+      const persp3d = perspective3dCss(entry.clip.rotateX, entry.clip.rotateY);
+      el.style.transform = `${move}scale(${scaleX}, ${scaleY})${spin}${tv.extraTransform ? ` ${tv.extraTransform}` : ''}${persp3d ? ` ${persp3d}` : ''}`;
       el.style.transformOrigin = tv.origin ?? '';
       // 蒙版与转场裁剪共存：优先转场裁剪（转场期更短暂）
       const maskFeatherV = entry.clip.keyframes.some((k) => k.property === 'maskFeather') ? interpolateProperty(entry.clip, 'maskFeather', clipTime, entry.clip.maskFeather ?? 0) : (entry.clip.maskFeather ?? 0);
