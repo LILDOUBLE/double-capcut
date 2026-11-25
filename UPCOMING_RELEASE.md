@@ -133,7 +133,7 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
-### 9R 蒙版导出真渲染 **(in progress)**
+### 9R 蒙版导出真渲染 **(committed)**
 - 片段「蒙版」此前只在预览生效，导出成片丢失遮罩；现在导出 ffmpeg 链用 geq 逐像素乘遮罩函数真渲染。
 - 6 种形状全部支持：圆形 / 线性 / 镜面 / 矩形 / 心形 / 星形，含羽化与反选；羽化边缘为平滑渐变。
 - 画中画（叠加轨）蒙版外区域真透明，透出主轨画面；主轨自身蒙版外区域变黑（与预览黑底一致）。
