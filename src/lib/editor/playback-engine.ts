@@ -893,7 +893,8 @@ export class PlaybackEngine {
       el.style.transform = `${move}scale(${scaleX}, ${scaleY})${spin}${tv.extraTransform ? ` ${tv.extraTransform}` : ''}`;
       el.style.transformOrigin = tv.origin ?? '';
       // 蒙版与转场裁剪共存：优先转场裁剪（转场期更短暂）
-      const mask = maskVisual(entry.clip.maskType, entry.clip.maskFeather ?? 0, entry.clip.maskInvert ?? false);
+      const maskFeatherV = entry.clip.keyframes.some((k) => k.property === 'maskFeather') ? interpolateProperty(entry.clip, 'maskFeather', clipTime, entry.clip.maskFeather ?? 0) : (entry.clip.maskFeather ?? 0);
+      const mask = maskVisual(entry.clip.maskType, maskFeatherV, entry.clip.maskInvert ?? false);
       {
         // 9C 画面裁剪（剪映=裁后放大回原幅）；与转场/蒙版的 inset clipPath 合并内缩
         const c = entry.clip;
@@ -922,10 +923,12 @@ export class PlaybackEngine {
       // 剪映混合模式（预览=CSS blend，作用于下层画面）
       el.style.mixBlendMode = entry.clip.mixMode ?? '';
       // 剪映式调色（基础三级 + 色温 + 动画/转场模糊）
-      const br = entry.clip.brightness ?? 0;
-      const ct = entry.clip.contrast ?? 0;
-      const sa = entry.clip.saturate ?? 0;
-      const tp = entry.clip.temperature ?? 0;
+      // 9L 调色关键帧：有帧则逐帧插值，无帧维持常量
+      const hasKf = (prop: string): boolean => entry.clip.keyframes.some((k) => k.property === prop);
+      const br = hasKf('brightness') ? interpolateProperty(entry.clip, 'brightness', clipTime, 0) : (entry.clip.brightness ?? 0);
+      const ct = hasKf('contrast') ? interpolateProperty(entry.clip, 'contrast', clipTime, 0) : (entry.clip.contrast ?? 0);
+      const sa = hasKf('saturate') ? interpolateProperty(entry.clip, 'saturate', clipTime, 0) : (entry.clip.saturate ?? 0);
+      const tp = hasKf('temperature') ? interpolateProperty(entry.clip, 'temperature', clipTime, 0) : (entry.clip.temperature ?? 0);
       const filterBits: string[] = [];
       if (br !== 0) filterBits.push(`brightness(${Math.max(0, 1 + br * 0.5).toFixed(3)})`);
       if (ct !== 0) filterBits.push(`contrast(${(1 + ct).toFixed(3)})`);

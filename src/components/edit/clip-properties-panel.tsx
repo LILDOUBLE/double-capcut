@@ -65,7 +65,9 @@ interface ClipPropertiesPanelProps {
   show?: 'picture' | 'audio' | 'color' | 'animation';
   onUpdateClip: (clipId: string, updates: ClipUpdate) => void;
   onSetFade?: (clipId: string, side: 'in' | 'out', seconds: number) => void;
-  onAddKeyframe: (clipId: string, property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation', time: number, value: number) => void;
+  onAddKeyframe: (clipId: string, property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'maskFeather', time: number, value: number) => void;
+  /** 播放头时间（绝对，秒）；提供时关键帧加在播放头位置（剪映手感） */
+  playheadTime?: number;
   onRemoveKeyframe: (clipId: string, index: number) => void;
   onSetKeyframeEasing?: (clipId: string, index: number, easing: string | null) => void;
   onClose: () => void;
@@ -301,6 +303,7 @@ export function ClipPropertiesPanel({
   onAddKeyframe,
   onRemoveKeyframe,
   onSetKeyframeEasing,
+  playheadTime,
 }: ClipPropertiesPanelProps) {
   const isAudio = asset?.type === 'audio';
   const isImage = asset?.type === 'image';
@@ -309,11 +312,12 @@ export function ClipPropertiesPanel({
     audio: ['volume'],
     picture: ['opacity', 'posX', 'posY', 'scale', 'rotation'],
     animation: ['opacity', 'posX', 'posY', 'scale', 'rotation'],
-    color: [],
+    color: ['brightness', 'contrast', 'saturate', 'temperature', 'maskFeather'],
   };
   const kfProps = kfPropsForTab[show] ?? ['opacity'];
   const KF_LABELS: Record<string, string> = {
     opacity: '不透明度', volume: '音量', posX: '位置X', posY: '位置Y', scale: '缩放', rotation: '旋转',
+    brightness: '亮度', contrast: '对比度', saturate: '饱和度', temperature: '色温', maskFeather: '蒙版羽化',
   };
   const visibleKeyframes = clip
     ? clip.keyframes.map((kf, index) => ({ kf, index })).filter(({ kf }) => kfProps.includes(kf.property))
@@ -346,16 +350,19 @@ export function ClipPropertiesPanel({
   );
 
   const handleAddKeyframe = useCallback(
-    (property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation') => {
+    (property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'maskFeather') => {
       if (!clip) return;
-      const midTime = clipEffectiveDuration(clip) / 2;
+      // 剪映手感：播放头在片段可见窗口内时加在播放头，否则加在窗口中点
+      const dur = clipEffectiveDuration(clip);
+      const rel = playheadTime !== undefined ? playheadTime - clip.startTime : dur / 2;
+      const time = Math.max(0, Math.min(dur, rel));
       const value =
         property === 'opacity' || property === 'volume'
           ? clip[property]
           : (clip[property] ?? 0);
-      onAddKeyframe(clip.id, property, midTime, value);
+      onAddKeyframe(clip.id, property, time, value);
     },
-    [clip, onAddKeyframe],
+    [clip, onAddKeyframe, playheadTime],
   );
 
   const panelTitle =
@@ -905,6 +912,8 @@ export function ClipPropertiesPanel({
             unitScale={100}
             onChange={(v) => update({ brightness: v })}
             defaultValue={0}
+            kfValue={clip.keyframes.some((k) => k.property === 'brightness') ? clip.brightness : undefined}
+            onAddKf={() => handleAddKeyframe('brightness')}
           />
           <SliderRow
             label="对比度"
@@ -915,6 +924,8 @@ export function ClipPropertiesPanel({
             unitScale={100}
             onChange={(v) => update({ contrast: v })}
             defaultValue={0}
+            kfValue={clip.keyframes.some((k) => k.property === 'contrast') ? clip.contrast : undefined}
+            onAddKf={() => handleAddKeyframe('contrast')}
           />
           <SliderRow
             label="饱和度"
@@ -925,6 +936,8 @@ export function ClipPropertiesPanel({
             unitScale={100}
             onChange={(v) => update({ saturate: v })}
             defaultValue={0}
+            kfValue={clip.keyframes.some((k) => k.property === 'saturate') ? clip.saturate : undefined}
+            onAddKf={() => handleAddKeyframe('saturate')}
           />
           <SliderRow
             label="色温"
@@ -935,6 +948,8 @@ export function ClipPropertiesPanel({
             unitScale={100}
             onChange={(v) => update({ temperature: v })}
             defaultValue={0}
+            kfValue={clip.keyframes.some((k) => k.property === 'temperature') ? clip.temperature : undefined}
+            onAddKf={() => handleAddKeyframe('temperature')}
           />
           <SliderRow
             label="高光"
@@ -1106,6 +1121,8 @@ export function ClipPropertiesPanel({
                   unit="%"
                   onChange={(v) => update({ maskFeather: v })}
                   defaultValue={0}
+                  kfValue={clip.keyframes.some((k) => k.property === 'maskFeather') ? clip.maskFeather : undefined}
+                  onAddKf={() => handleAddKeyframe('maskFeather')}
                 />
                 <label className="clip-properties-panel__check">
                   <input

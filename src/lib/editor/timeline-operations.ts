@@ -962,7 +962,7 @@ export function interpolateProperty(
 ): number;
 export function interpolateProperty(
   clip: Clip,
-  property: 'posX' | 'posY' | 'scale' | 'rotation',
+  property: 'posX' | 'posY' | 'scale' | 'rotation' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'maskFeather',
   clipTime: number,
   base: number,
 ): number;

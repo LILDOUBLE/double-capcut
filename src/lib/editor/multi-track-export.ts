@@ -9,6 +9,7 @@
 import { audioFxToFFmpeg } from './audio-fx';
 import { volumeKeyframes, volumeExprFromKeys } from './audio-keys';
 import { curvesToFFmpeg, highlightsShadowsFadeToFFmpeg, parseCurves } from './color-grades';
+import { colorEqFilterForClip, colorKeyframeMidpoint, colorKeyframes } from './color-keys';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from './color-wheels';
 import { planTrackLayout } from './multi-track-plan';
 import { planXfadeEdges, buildXfadeGraph } from './xfade-plan';
@@ -119,13 +120,11 @@ export function buildClipVisualFilters(
     }
   }
   {
-    const br = clip.brightness ?? 0;
-    const ct = clip.contrast ?? 0;
-    const sa = clip.saturate ?? 0;
-    if (br !== 0 || ct !== 0 || sa !== 0) {
-      videoFilters.push(`eq=brightness=${br.toFixed(3)}:contrast=${(1 + ct).toFixed(3)}:saturation=${(1 + sa).toFixed(3)}`);
-    }
-    const tp = clip.temperature ?? 0;
+    // 9L 调色关键帧：亮度/对比/饱和走 eq 表达式逐帧（≥2 帧），色温 colorbalance 不支持表达式取中点插值
+    const ceq = colorEqFilterForClip(clip);
+    if (ceq.eq) videoFilters.push(ceq.evalFrame ? `${ceq.eq}:eval=frame` : ceq.eq);
+    const tpKeys = colorKeyframes(clip.keyframes, 'temperature');
+    const tp = tpKeys.length > 0 ? colorKeyframeMidpoint(tpKeys, 0, segDur / 2) : (clip.temperature ?? 0);
     if (Math.abs(tp) > 0.01) {
       const d = tp * 0.2;
       videoFilters.push(`colorbalance=rm=${d.toFixed(3)}:bm=${(-d).toFixed(3)}`);

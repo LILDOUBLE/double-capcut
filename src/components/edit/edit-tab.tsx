@@ -1221,6 +1221,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
             onSetKeyframeEasing={handleSetKeyframeEasing}
+            playheadTime={currentTime}
             onClose={handleCloseRightPanel}
           />
         )}
@@ -1234,6 +1235,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
             onSetKeyframeEasing={handleSetKeyframeEasing}
+            playheadTime={currentTime}
             onClose={handleCloseRightPanel}
           />
         )}
@@ -1259,6 +1261,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
             onSetKeyframeEasing={handleSetKeyframeEasing}
+            playheadTime={currentTime}
             onClose={handleCloseRightPanel}
           />
         )}
@@ -1272,6 +1275,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onAddKeyframe={handleAddKeyframe}
             onRemoveKeyframe={handleRemoveKeyframe}
             onSetKeyframeEasing={handleSetKeyframeEasing}
+            playheadTime={currentTime}
             onClose={handleCloseRightPanel}
           />
         )}

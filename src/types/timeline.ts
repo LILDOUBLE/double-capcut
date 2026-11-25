@@ -129,7 +129,7 @@ export interface Clip {
 
 export interface Keyframe {
   time: number;       // relative to clip's visible window (0 = 可见窗口首帧)
-  property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation';
+  property: 'opacity' | 'volume' | 'posX' | 'posY' | 'scale' | 'rotation' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'maskFeather';
   value: number;
   /** 到达本关键帧这一段的缓动曲线（见 easing.ts；缺省=线性，旧数据兼容） */
   easing?: string;

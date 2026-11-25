@@ -1,11 +1,17 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 25, 2026 (9K 高光/阴影/褪色)
+> **Last updated:** November 25, 2026 (9L 调色/蒙版关键帧)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
 ---
+
+## 调色/蒙版关键帧（9L） **(committed)**
+- 亮度/对比度/饱和度/色温/蒙版羽化五条新关键帧轨：滑杆右侧 ◆ 加点，点加在**播放头位置**（全属性统一改为剪映手感，含原有变换/音量轨）
+- 预览逐帧插值（复用 interpolateProperty + easing）；调色 tab 关键帧列表可见可删可配缓动
+- 导出真渲染：ffmpeg `eq` 表达式 `eval=frame`（ffmpeg signalstats 实测帧均值随时间线性变化）；色温 colorbalance 不支持表达式，取片段中点插值常量（近似）
+- 单测 color-keys.test 10 用例；全量 1905 用例 + tsc 全绿
 
 ## 调色面板：高光 / 阴影 / 褪色（9K） **(committed)**
 - 调色页新增三条滑杆：高光（-100..100，调亮部电平）、阴影（-100..100，调暗部电平）、褪色（0..100，抬黑点做胶片褪色感），DB 新列 highlights/shadows/fade_amount
