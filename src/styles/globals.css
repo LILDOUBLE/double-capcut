@@ -24823,3 +24823,70 @@ input[type='range']::-moz-range-track {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+/* 9J 元素面板（形状/贴纸/背景） */
+.mp__toolbar { position: relative; }
+.elements-popup {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 60;
+  width: 300px;
+  background: var(--df-panel-bg, #20242b);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  padding: 8px 10px 10px;
+}
+.elements-popup__head { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.elements-popup__tab {
+  padding: 4px 10px;
+  font-size: 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #9aa3af;
+  cursor: pointer;
+}
+.elements-popup__tab--active { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.elements-popup__close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: #9aa3af;
+  font-size: 16px;
+  cursor: pointer;
+  line-height: 1;
+}
+.elements-popup__body--busy { opacity: 0.6; pointer-events: none; }
+.elements-popup__grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.elements-popup__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cfd4da;
+  font-size: 11px;
+  cursor: pointer;
+}
+.elements-popup__item:hover { background: rgba(255, 255, 255, 0.12); }
+.elements-popup__thumb { background: rgba(0, 0, 0, 0.35); border-radius: 4px; }
+.elements-popup__glyph { font-size: 22px; line-height: 36px; }
+.elements-popup__sublabel { font-size: 11px; color: #9aa3af; margin: 6px 0 4px; }
+.elements-popup__swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.elements-popup__swatch {
+  width: 34px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  cursor: pointer;
+}
+.elements-popup__swatch:hover { outline: 1px solid #fff; }

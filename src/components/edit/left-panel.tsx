@@ -6,6 +6,7 @@ import { copyButtonLabel, useCopiedFlash } from '@/hooks/use-copied-flash';
 import { toFileUrl } from '@/lib/utils/file-url';
 import { createSyncedTimeline } from '@/lib/editor/timeline-operations';
 import { BatchSyncDialog } from './batch-sync-dialog';
+import { ElementsPopup } from './elements-popup';
 import {
   getAnalyzeVisionOnImportEnabled,
   getApiKey,
@@ -259,6 +260,7 @@ export function LeftPanel({
   const [renameValue, setRenameValue] = useState('');
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; type: 'asset' | 'folder' | 'bg' | 'timeline'; id?: string } | null>(null);
   const [batchSyncOpen, setBatchSyncOpen] = useState(false);
+  const [elementsOpen, setElementsOpen] = useState(false);
   const [transcribingIds, setTranscribingIds] = useState<Set<string>>(new Set());
   const [transcriptionFailureModal, setTranscriptionFailureModal] = useState<{
     failed: Array<{ id: string; name: string; error?: string }>;
@@ -1491,6 +1493,19 @@ export function LeftPanel({
           <button className="mp__tool-btn" onClick={handleCreateFolder} title="New folder">
             <NewFolderIcon />
           </button>
+          {projectId && onAddAsset && (
+            <button
+              className={`mp__tool-btn${elementsOpen ? ' mp__tool-btn--active' : ''}`}
+              onClick={() => setElementsOpen((v) => !v)}
+              title="元素：形状 / 贴纸 / 背景（生成图片进素材池）"
+            >
+              <span style={{ fontSize: 13 }}>◇</span>
+              <span>元素</span>
+            </button>
+          )}
+          {elementsOpen && onAddAsset && (
+            <ElementsPopup onAddAsset={onAddAsset} onClose={() => setElementsOpen(false)} />
+          )}
         </div>
         <div className="mp__toolbar-right">
           <button

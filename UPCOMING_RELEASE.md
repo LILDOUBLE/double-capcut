@@ -7,6 +7,14 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ---
 
+## 元素面板：形状 / 贴纸 / 背景 **(in progress)**
+- 素材池工具栏新增「元素」：形状 7 款（矩形/圆角矩形/圆/三角/箭头/星形/横线）、emoji 贴纸 12 款、背景纯色 6 + 渐变 6 预设
+- Canvas 直出 1920x1080 透明 PNG，经 writeTempImage 落盘进素材池，可直接拖上时间轴当画中画/背景
+- 新增 `src/lib/editor/elements.ts` 纯绘制逻辑 + fake-ctx 单测 12 个（星形 10 点路径/箭头 7 顶点/渐变方向向量等）
+
+## 转场导出真渲染（9F） **(committed)**
+- 导出端交界转场改 ffmpeg `xfade` 链真混合：tpad clone 帧骑缝补长，总时长守恒实测（6.000s/180 帧），预览保持骑缝双层近似
+
 ## 轨道手感增强（对照 OpenCut-classic 源码） **(committed)**
 - 播放中播放头自动跟随：跑出视口即滚动到视口中央（OpenCut handlePlaybackUpdate 同款语义）
 - 拖片段/修剪柄接近视口左右边缘自动横向滚动（OpenCut use-edge-auto-scroll 同款：边缘 100px 内按距离加速，最高 15px/帧）
