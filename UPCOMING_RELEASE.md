@@ -7,7 +7,14 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ---
 
-## 元素面板：形状 / 贴纸 / 背景 **(in progress)**
+## 色轮 + LUT 导入 **(in progress)**
+- 调色页新增 Lift/Gamma/Gain 三个 2D 色轮（拖动调 RGB 偏移、双击归零），JSON 存 `clips.color_wheels`
+- 导出真渲染：`colorlevels`（黑/白点）+ `curves` 中点（gamma），ffmpeg 实测滤镜链通过
+- LUT 导入：`.cube/.dat/.3dl` 文件对话框选择，导出 `lut3d=file='…'`（Windows 路径冒号转义）
+- 顺带修复：9E 引入的 clips INSERT VALUES 空槽（`?, , ?`）SQL 语法错误——此前每次片段写库都在静默抛错
+- 新增 `tests/lib/editor/color-wheels.test.ts` 20 用例
+
+## 元素面板：形状 / 贴纸 / 背景 **(committed)**
 - 素材池工具栏新增「元素」：形状 7 款（矩形/圆角矩形/圆/三角/箭头/星形/横线）、emoji 贴纸 12 款、背景纯色 6 + 渐变 6 预设
 - Canvas 直出 1920x1080 透明 PNG，经 writeTempImage 落盘进素材池，可直接拖上时间轴当画中画/背景
 - 新增 `src/lib/editor/elements.ts` 纯绘制逻辑 + fake-ctx 单测 12 个（星形 10 点路径/箭头 7 顶点/渐变方向向量等）

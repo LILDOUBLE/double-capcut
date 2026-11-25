@@ -118,6 +118,8 @@ export class ProjectDatabase {
       `ALTER TABLE clips ADD COLUMN sharpen REAL NOT NULL DEFAULT 0`,
       `ALTER TABLE clips ADD COLUMN color_preset TEXT`,
       `ALTER TABLE clips ADD COLUMN curves TEXT`,
+      `ALTER TABLE clips ADD COLUMN color_wheels TEXT`,
+      `ALTER TABLE clips ADD COLUMN lut_path TEXT`,
       `ALTER TABLE keyframes ADD COLUMN easing TEXT`,
       `ALTER TABLE tracks ADD COLUMN ducking INTEGER NOT NULL DEFAULT 0`,
       `ALTER TABLE tracks ADD COLUMN is_duck_target INTEGER NOT NULL DEFAULT 0`,

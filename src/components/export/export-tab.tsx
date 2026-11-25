@@ -55,6 +55,8 @@ export function ExportTab() {
         denoise: clip.denoise, eqLow: clip.eqLow, eqMid: clip.eqMid, eqHigh: clip.eqHigh, compress: clip.compress, reverb: clip.reverb,
         cropTop: clip.cropTop ?? 0, cropBottom: clip.cropBottom ?? 0, cropLeft: clip.cropLeft ?? 0, cropRight: clip.cropRight ?? 0, blur: clip.blur ?? 0, sharpen: clip.sharpen ?? 0,
         curves: clip.curves ? JSON.stringify(clip.curves) : undefined,
+        colorWheels: clip.colorWheels ? JSON.stringify(clip.colorWheels) : undefined,
+        lutPath: clip.lutPath,
       }];
     });
   }, [activeTimeline.clips, state.assets]);

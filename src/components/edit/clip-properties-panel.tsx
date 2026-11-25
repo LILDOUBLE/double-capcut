@@ -7,6 +7,7 @@ import { MIX_MODES, MIX_MODE_LABELS, MASK_TYPES, MASK_TYPE_LABELS } from '@/lib/
 import { SOUND_EFFECT_PRESETS } from '@/lib/editor/sound-effects';
 import { EASING_PRESETS } from '@/lib/editor/easing';
 import { COLOR_PRESETS, curvesActive, type CurveChannel, type CurvePoints } from '@/lib/editor/color-grades';
+import type { ColorWheels, RgbOffset } from '@/lib/editor/color-wheels';
 
 interface ClipUpdate {
   speed?: number;
@@ -50,6 +51,8 @@ interface ClipUpdate {
   saturate?: number;
   colorPreset?: string;
   curves?: Record<string, Array<[number, number]>> | null;
+  colorWheels?: ColorWheels | null;
+  lutPath?: string | null;
 }
 
 interface ClipPropertiesPanelProps {
@@ -149,6 +152,58 @@ function SliderRow(props: {
           ◆
         </button>
       )}
+    </div>
+  );
+}
+
+/** 9I 色轮控件：2D 圆盘拖一个点表示 RGB 偏移（-1..1），Shift 双击归零 */
+function ColorWheelControl(props: {
+  label: string;
+  value: [number, number, number] | undefined;
+  onChange: (next: [number, number, number] | undefined) => void;
+  hue: number; // 盘面主色相
+}) {
+  const { label, value, onChange, hue } = props;
+  const SIZE = 84;
+  const off = value ?? [0, 0, 0];
+  const dx = Math.max(-1, Math.min(1, (off[0] - off[2]) / 2)); // 红-蓝 → x
+  const dy = Math.max(-1, Math.min(1, -((off[0] + off[2]) / 2 - off[1]))); // 绿方向 → y(屏幕向下为+)
+  const cx = SIZE / 2 + dx * (SIZE / 2 - 8);
+  const cy = SIZE / 2 - dy * (SIZE / 2 - 8);
+  const handle = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width) * SIZE;
+    const ny = ((e.clientY - rect.top) / rect.height) * SIZE;
+    const ndx = Math.max(-1, Math.min(1, (nx - SIZE / 2) / (SIZE / 2 - 8)));
+    const ndy = Math.max(-1, Math.min(1, -(ny - SIZE / 2) / (SIZE / 2 - 8)));
+    // 反解：dx=(r-b)/2, dy=g-(r+b)/2；给一个合理分配：保持亮度不变方向偏移
+    const base = (off[0] + off[1] + off[2]) / 3;
+    const r = Math.max(-1, Math.min(1, base + ndx));
+    const b = Math.max(-1, Math.min(1, base - ndx));
+    const g = Math.max(-1, Math.min(1, base + ndy));
+    onChange([Math.round(r * 100) / 100, Math.round(g * 100) / 100, Math.round(b * 100) / 100]);
+  };
+  return (
+    <div className="df-wheel">
+      <svg
+        width={SIZE}
+        height={SIZE}
+        viewBox={`0 0 ${SIZE} ${SIZE}`}
+        className="df-wheel__svg"
+        onPointerDown={(e) => { (e.target as Element).setPointerCapture?.(e.pointerId); handle(e); }}
+        onPointerMove={(e) => { if (e.buttons === 1) handle(e); }}
+        onDoubleClick={() => onChange(undefined)}
+      >
+        <defs>
+          <radialGradient id={`wgrad-${label}`}>
+            <stop offset="0%" stopColor="#555" />
+            <stop offset="100%" stopColor={`hsl(${hue},70%,45%)`} />
+          </radialGradient>
+        </defs>
+        <circle cx={SIZE / 2} cy={SIZE / 2} r={SIZE / 2 - 4} fill={`url(#wgrad-${label})`} opacity={0.85} />
+        <circle cx={cx} cy={cy} r={5} fill="#fff" stroke="#000" strokeWidth={1.5} />
+      </svg>
+      <div className="df-wheel__label">{label}</div>
     </div>
   );
 }
@@ -913,9 +968,50 @@ export function ClipPropertiesPanel({
               <br />预览为近似，导出为真曲线
             </div>
           </div>
+          <div className="clip-properties-panel__section-title" style={{ marginTop: 8 }}>色轮（拖动调偏移，双击归零）</div>
+          <div className="df-wheel-row">
+            <ColorWheelControl
+              label="Lift"
+              hue={230}
+              value={clip.colorWheels?.lift}
+              onChange={(v) => update({ colorWheels: { ...(clip.colorWheels ?? {}), lift: v } as ColorWheels })}
+            />
+            <ColorWheelControl
+              label="Gamma"
+              hue={140}
+              value={clip.colorWheels?.gamma}
+              onChange={(v) => update({ colorWheels: { ...(clip.colorWheels ?? {}), gamma: v } as ColorWheels })}
+            />
+            <ColorWheelControl
+              label="Gain"
+              hue={20}
+              value={clip.colorWheels?.gain}
+              onChange={(v) => update({ colorWheels: { ...(clip.colorWheels ?? {}), gain: v } as ColorWheels })}
+            />
+          </div>
+          <div className="clip-properties-panel__section-title" style={{ marginTop: 8 }}>LUT</div>
+          <div className="df-lut-row">
+            <button
+              className="clip-properties-panel__add-kf"
+              onClick={async () => {
+                const picked = await window.electronAPI?.dialog?.showOpen?.({
+                  filters: [{ name: 'LUT', extensions: ['cube', 'dat', '3dl'] }],
+                });
+                const p = Array.isArray(picked) ? picked[0] : picked;
+                if (p) update({ lutPath: p });
+              }}
+            >
+              导入 .cube / .3dl
+            </button>
+            {clip.lutPath && (
+              <button className="clip-properties-panel__add-kf" onClick={() => update({ lutPath: undefined })} title={clip.lutPath}>
+                清除{clip.lutPath.split(/[\\/]/).pop()}
+              </button>
+            )}
+          </div>
           <button
             className="clip-properties-panel__add-kf"
-            onClick={() => update({ brightness: 0, contrast: 0, saturate: 0, temperature: 0, colorPreset: undefined, curves: undefined })}
+            onClick={() => update({ brightness: 0, contrast: 0, saturate: 0, temperature: 0, colorPreset: undefined, curves: undefined, colorWheels: undefined, lutPath: undefined })}
           >
             重置调色
           </button>

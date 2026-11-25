@@ -54,9 +54,9 @@
 
 ## 调色
 - ✅ 一级：亮度/对比度/饱和度/色温（+导出 eq/colorbalance 实测）
-- ❌ 色轮（Lift/Gamma/Gain）
+- ✅ 色轮（Lift/Gamma/Gain）（9I：调色页三色轮 2D 拖点，JSON 存库；导出 colorlevels+curves 真渲染，预览 CSS 近似）
 - 🟡 RGB 曲线（9E：检查器 SVG 曲线编辑器 0-4 控制点，导出 ffmpeg curves 实测；预览为亮度/对比度近似）。HSL 精细调整仍缺
-- ✅ 一键调色预设（9E：8 款滤镜按钮，替换式，可叠加手动滑杆）。❌ LUT 文件导入
+- ✅ 一键调色预设（9E：8 款滤镜按钮，替换式，可叠加手动滑杆）。✅ LUT 文件导入（9I：.cube/.dat/.3dl 对话框导入，导出 lut3d 真渲染）
 
 ## 导出
 - ✅ ffmpeg 滤镜链（实测：变速/移调/抠像/混合/音效 adelay+amix）、H.264/AAC

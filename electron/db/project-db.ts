@@ -115,6 +115,7 @@ export interface ClipRow {
   denoise?: number; eq_low?: number; eq_mid?: number; eq_high?: number; compress?: number; reverb?: number;
   crop_top?: number; crop_bottom?: number; crop_left?: number; crop_right?: number; blur?: number; sharpen?: number;
   color_preset?: string; curves?: string;
+  color_wheels?: string; lut_path?: string;
   fade_out?: number;
 }
 
@@ -492,8 +493,8 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
         cutout_bg_color, sound_effect, pitch, pan,
         denoise, eq_low, eq_mid, eq_high, compress, reverb,
         crop_top, crop_bottom, crop_left, crop_right, blur, sharpen,
-        color_preset, curves)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, , ?, ?)
+        color_preset, curves, color_wheels, lut_path)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        timeline_id    = excluded.timeline_id,
        track_id       = excluded.track_id,
@@ -546,7 +547,9 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
        blur           = excluded.blur,
        sharpen        = excluded.sharpen,
        color_preset   = excluded.color_preset,
-       curves         = excluded.curves`
+       curves         = excluded.curves,
+       color_wheels   = excluded.color_wheels,
+       lut_path        = excluded.lut_path`
     [
       row.id,
       row.timeline_id,
@@ -602,6 +605,8 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
       row.sharpen ?? 0,
       row.color_preset ?? null,
       row.curves ?? null,
+      row.color_wheels ?? null,
+      row.lut_path ?? null,
     ],
   );
 }

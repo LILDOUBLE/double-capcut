@@ -7,6 +7,7 @@ import { clipAnimVisual } from './clip-animation';
 import { findSoundEffect } from './sound-effects';
 import { buildAudioFxChain, audioFxActive, clipAudioFx, type AudioFxChain } from './audio-fx';
 import { curvesActive, curvePreviewFilters } from './color-grades';
+import { colorWheelsActive, colorWheelsToCss } from './color-wheels';
 import type { SoundEffectPreset } from './sound-effects';
 import { toFileUrl } from '@/lib/utils/file-url';
 import { mediaDebug, mediaDebugWarn } from '@/lib/debug/media-debug';
@@ -920,6 +921,11 @@ export class PlaybackEngine {
       if (curvesActive(entry.clip.curves)) {
         const cv = curvePreviewFilters(entry.clip.curves);
         filterBits.push(`brightness(${cv.brightness.toFixed(3)}) contrast(${cv.contrast.toFixed(3)})`);
+      }
+      // 9I 色轮预览近似（Lift/Gamma/Gain 折算亮度/对比；导出为 colorlevels+curves；LUT 预览不渲染）
+      if (colorWheelsActive(entry.clip.colorWheels)) {
+        const cw = colorWheelsToCss(entry.clip.colorWheels);
+        filterBits.push(`brightness(${cw.brightness.toFixed(3)}) contrast(${cw.contrast.toFixed(3)})`);
       }
       if (tv.filterExtra) filterBits.push(tv.filterExtra);
       if (entry.clip.cutoutMode && entry.clip.cutoutMode !== 'none') {

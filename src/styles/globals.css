@@ -24890,3 +24890,10 @@ input[type='range']::-moz-range-track {
   cursor: pointer;
 }
 .elements-popup__swatch:hover { outline: 1px solid #fff; }
+
+/* 9I 色轮 + LUT */
+.df-wheel-row { display: flex; gap: 10px; justify-content: space-around; }
+.df-wheel { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.df-wheel__svg { cursor: crosshair; touch-action: none; }
+.df-wheel__label { font-size: 11px; color: #9aa3af; }
+.df-lut-row { display: flex; gap: 6px; }

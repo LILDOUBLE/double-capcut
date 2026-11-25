@@ -1,4 +1,5 @@
 import type { CurvePoints } from '../lib/editor/color-grades';
+import type { ColorWheels } from '../lib/editor/color-wheels';
 export type TrackKind = 'video' | 'audio';
 
 export type ToolType =
@@ -65,6 +66,10 @@ export interface Clip {
   colorPreset?: string;
   /** RGB 曲线控制点（9E）：0..4 点/通道，导出 ffmpeg curves，预览近似 */
   curves?: CurvePoints;
+  /** 色轮 Lift/Gamma/Gain（9I）：每轮 RGB -1..1，导出 colorlevels+curves，预览 CSS 近似 */
+  colorWheels?: ColorWheels;
+  /** LUT 文件绝对路径（9I .cube/.dat/.3dl，导出 lut3d 真渲染；预览近似不渲染） */
+  lutPath?: string;
   /** 音频效果链（9B，剪映式）：降噪 / EQ 低中高(dB) / 压缩 / 混响 0..1 */
   denoise?: boolean;
   eqLow?: number;

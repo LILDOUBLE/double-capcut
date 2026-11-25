@@ -216,6 +216,12 @@ export interface ElectronAPI {
         cutoutBgColor?: string;
         soundEffect?: string;
         pitch?: number;
+        pan?: number;
+        keyframes?: Array<{ time: number; property: string; value: number }>;
+        denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number;
+        cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
+        colorPreset?: string; curves?: string;
+        colorWheels?: string; lutPath?: string;
       }>;
       totalDuration: number;
       subtitles?: Array<{ start: number; end: number; text: string; words?: Array<{ word: string; start: number; end: number }>; karaoke?: boolean; style?: SubtitleStyle }>;

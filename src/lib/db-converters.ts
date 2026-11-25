@@ -14,6 +14,7 @@
 import type { Asset, MediaFolder } from '../types/project';
 import type { Timeline, Track, Clip, Keyframe, Transition } from '../types/timeline';
 import { parseCurves, serializeCurves } from './editor/color-grades';
+import { parseColorWheels, serializeColorWheels } from './editor/color-wheels';
 import type { Element, ElementImage } from '../types/elements';
 import type { ExportJob, ExportPreset, ExportStatus } from '../types/export';
 
@@ -199,6 +200,8 @@ export function clipFromRow(
     sharpen: num(row['sharpen'], 0) || undefined,
     colorPreset: (row['color_preset'] as string | null) || undefined,
     curves: parseCurves(row['curves'] as string | null) ?? undefined,
+    colorWheels: parseColorWheels(row['color_wheels'] as string | null) ?? undefined,
+    lutPath: (row['lut_path'] as string | null) || undefined,
     keyframes,
     linkedClipIds: (() => {
       const raw = row['linked_clip_id'] ?? row['linked_clip_ids'];
@@ -466,6 +469,8 @@ export function clipToRow(clip: Clip, timelineId: string): Record<string, unknow
     sharpen: clip.sharpen ?? 0,
     color_preset: clip.colorPreset ?? null,
     curves: serializeCurves(clip.curves),
+    color_wheels: serializeColorWheels(clip.colorWheels),
+    lut_path: clip.lutPath ?? null,
   };
 }
 

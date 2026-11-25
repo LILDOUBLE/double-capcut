@@ -12,6 +12,7 @@ import {
 import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
 import { volumeKeyframes, volumeExprFromKeys } from '@/lib/editor/audio-keys';
 import { curvesToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
+import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from '@/lib/editor/color-wheels';
 import { planXfadeEdges, buildXfadeGraph } from '@/lib/editor/xfade-plan';
 import { buildAssDocument } from '@/lib/editor/subtitle-style';
 import type { SubtitleStyle } from '@/types/timeline';
@@ -58,6 +59,7 @@ interface ExportParams {
     denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number;
     cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
     colorPreset?: string; curves?: string;
+    colorWheels?: string; lutPath?: string;
     flipH?: boolean;
     flipV?: boolean;
     posX?: number;
@@ -279,6 +281,15 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       {
         const curvesFilter = curvesToFFmpeg(parseCurves(clip.curves));
         if (curvesFilter) videoFilters.push(curvesFilter);
+      }
+      // 9I 色轮 Lift/Gamma/Gain（colorlevels + curves 中点）
+      for (const wf of colorWheelsToFFmpeg(parseColorWheels(clip.colorWheels))) {
+        videoFilters.push(wf);
+      }
+      // 9I LUT 导入（.cube/.dat/.3dl 真渲染 lut3d）
+      {
+        const lutFilter = lutToFFmpeg(clip.lutPath);
+        if (lutFilter) videoFilters.push(lutFilter);
       }
     }
     // 9C 模糊/锐化
