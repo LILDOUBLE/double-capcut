@@ -89,7 +89,7 @@ export function ExportTab() {
         colorWheels: clip.colorWheels ? JSON.stringify(clip.colorWheels) : undefined,
         lutPath: clip.lutPath,
         highlights: clip.highlights, shadows: clip.shadows, fadeAmount: clip.fadeAmount,
-        rotateX: clip.rotateX, rotateY: clip.rotateY,
+        rotateX: clip.rotateX, rotateY: clip.rotateY, stabilize: clip.stabilize,
       }];
     });
   }, [activeTimeline.clips, activeTimeline.tracks, state.assets]);

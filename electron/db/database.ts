@@ -88,6 +88,7 @@ export class ProjectDatabase {
       `ALTER TABLE clips ADD COLUMN rotation REAL NOT NULL DEFAULT 0`,
       `ALTER TABLE clips ADD COLUMN rotate_x REAL NOT NULL DEFAULT 0`,
       `ALTER TABLE clips ADD COLUMN rotate_y REAL NOT NULL DEFAULT 0`,
+      `ALTER TABLE clips ADD COLUMN stabilize INTEGER NOT NULL DEFAULT 0`,
       `ALTER TABLE clips ADD COLUMN anim_in TEXT`,
       `ALTER TABLE clips ADD COLUMN anim_out TEXT`,
       `ALTER TABLE clips ADD COLUMN anim_duration REAL NOT NULL DEFAULT 0.5`,

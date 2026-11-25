@@ -20,6 +20,7 @@ import { buildMultiTrackGraph, type ExportClipPayload } from '@/lib/editor/multi
 import { planTrackLayout } from '@/lib/editor/multi-track-plan';
 import { probeVideoFrameSize } from '../lib/video-frame-size.js';
 import { buildAssDocument } from '@/lib/editor/subtitle-style';
+import { vidstabDetectFilter, vidstabTransformFilter, stabTrfName, type StabilizeJob } from '@/lib/editor/stabilize';
 import type { SubtitleStyle } from '@/types/timeline';
 
 interface ExportSubtitleCue {
@@ -75,7 +76,8 @@ interface ExportParams {
     scale?: number;
     rotation?: number;
     rotateX?: number;
-    rotateY?: number;
+    rotateY?: number;rotateX?: number;
+    stabilize?: 0 | 1 | 2;
     animIn?: string;
     animOut?: string;
     animDuration?: number;
@@ -127,6 +129,29 @@ function parseTimeProgress(line: string, totalDuration: number): number | null {
   const frac = parseInt(match[4], 10) / 100;
   const currentTime = hours * 3600 + mins * 60 + secs + frac;
   return totalDuration > 0 ? Math.min(100, (currentTime / totalDuration) * 100) : 0;
+}
+
+/** 9O 防抖第一遍：跑一条 ffmpeg 到结束（-f null 丢弃输出）；失败/超时返回 false，绝不卡死主导出。 */
+function runFfmpegPass(jobId: string, ffmpegPath: string, passArgs: string[], cwd: string, timeoutMs = 15 * 60 * 1000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const proc = spawn(ffmpegPath, passArgs, { cwd });
+    activeProcesses.set(`${jobId}#detect`, proc);
+    let stderrTail = '';
+    proc.stderr?.on('data', (d: Buffer) => { stderrTail = (stderrTail + d.toString()).slice(-1024); });
+    const timer = setTimeout(() => { try { proc.kill(); } catch { /* ignore */ } resolve(false); }, timeoutMs);
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      activeProcesses.delete(`${jobId}#detect`);
+      if (code !== 0) console.error(`[export:${jobId}] vidstab detect pass failed (code ${code}):`, stderrTail.slice(-400));
+      resolve(code === 0);
+    });
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      activeProcesses.delete(`${jobId}#detect`);
+      console.error(`[export:${jobId}] vidstab detect pass spawn error:`, err);
+      resolve(false);
+    });
+  });
 }
 
 async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<void> {
@@ -182,8 +207,37 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
           }
           const g = buildMultiTrackGraph(
             videoClips as ExportClipPayload[], audioOnly as ExportClipPayload[], sfxClips,
-            { fps, presetScale: preset.scale, canvas, transitions: params.transitions },
+            { fps, presetScale: preset.scale, canvas, jobId, transitions: params.transitions },
           );
+
+          // 9O 防抖：主跑前先跑 detect 第一遍（每片段一条 -f null，写 trf 到输出目录）。
+          // 任何一遍失败 → 该片段去抖降级（摘掉 transform，导出照常出片不失败）。
+          if (g.stabJobs.length > 0) {
+            const outDir = path.dirname(outputPath);
+            for (const sj of g.stabJobs) {
+              const inp = g.inputs[sj.inputIndex];
+              const detArgs: string[] = [];
+              if (inp.ss > 0) detArgs.push('-ss', String(inp.ss));
+              detArgs.push('-t', String(inp.t));
+              detArgs.push('-i', inp.path);
+              detArgs.push('-filter_complex', `[0:v]${vidstabDetectFilter(sj.trfName, sj.level)}[dv]`, '-map', '[dv]', '-f', 'null', '-');
+              const ok = await runFfmpegPass(jobId, ffmpegPath, detArgs, outDir);
+              if (!ok) {
+                const token = `vidstabtransform=input=${sj.trfName}`;
+                for (let fi = 0; fi < g.filterParts.length; fi++) {
+                  const fp = g.filterParts[fi]!;
+                  const at = fp.indexOf(token);
+                  if (at >= 0) {
+                    let end = fp.indexOf(',', at);
+                    if (end < 0) end = fp.indexOf('[', at);
+                    g.filterParts[fi] = fp.slice(0, at) + fp.slice(end + 1);
+                    break;
+                  }
+                }
+                try { if (fs.existsSync(path.join(outDir, sj.trfName))) fs.unlinkSync(path.join(outDir, sj.trfName)); } catch { /* ignore */ }
+              }
+            }
+          }
           // 字幕烧录（与单轨路径同款 ASS 相对路径方案）
           let mtVideoLabel = g.videoLabel;
           const mtSubs = (params.subtitles ?? []).filter((s) => s.text && s.text.trim() && s.end > s.start);
@@ -255,7 +309,11 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
               reject(err);
             });
           });
-          void runMt(0);
+          runMt(0).finally(() => {
+            for (const sj of g.stabJobs) {
+              try { const f = path.join(path.dirname(outputPath), sj.trfName); if (fs.existsSync(f)) fs.unlinkSync(f); } catch { /* ignore */ }
+            }
+          });
           return;
       }
     }
@@ -284,6 +342,26 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
     const edges = planXfadeEdges(infos, params.transitions ?? []);
     return buildXfadeGraph(videoClips.map((c) => c.duration), edges);
   })();
+
+  // 9O 防抖（单轨路径）：预扫描 detect 第一遍，失败的片段降级为不防抖
+  const stabTrfNames: Array<string | undefined> = [];
+  const stabLevels: Array<1 | 2 | undefined> = [];
+  {
+    const outDirStab = path.dirname(outputPath);
+    for (let i = 0; i < videoClips.length; i++) {
+      const c = videoClips[i]!;
+      const lvl = (c.stabilize === 1 || c.stabilize === 2) ? (c.stabilize as 1 | 2) : 0;
+      if (!lvl) continue;
+      const trf = stabTrfName(jobId, i);
+      const detArgs: string[] = [];
+      if (c.trimStart > 0) detArgs.push('-ss', String(c.trimStart));
+      detArgs.push('-t', String(c.duration * (c.speed || 1)));
+      detArgs.push('-i', c.inputPath!);
+      detArgs.push('-filter_complex', `[0:v]${vidstabDetectFilter(trf, lvl)}[dv]`, '-map', '[dv]', '-f', 'null', '-');
+      const ok = await runFfmpegPass(jobId, ffmpegPath, detArgs, outDirStab);
+      if (ok) { stabTrfNames[i] = trf; stabLevels[i] = lvl; }
+    }
+  }
 
   // Build ffmpeg args for sequential concat
   const args: string[] = [];
@@ -335,6 +413,8 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
     if (speed !== 1) {
       videoFilters.push(`setpts=${(1 / speed).toFixed(4)}*PTS`);
     }
+    // 9O 防抖：第二遍 transform（trf 由 runFfmpegPass detect 预扫描生成；detect 失败的片段在预扫描里已跳过注册）
+    if (stabTrfNames[i]) videoFilters.push(vidstabTransformFilter(stabTrfNames[i]!, stabLevels[i]!));
 
     // Scale for draft preset
     if (preset.scale !== 1) {
@@ -710,7 +790,12 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       reject(err);
     });
   });
-  return attempt(0);
+  return attempt(0).finally(() => {
+    for (const trf of stabTrfNames) {
+      if (!trf) continue;
+      try { const f = path.join(path.dirname(outputPath), trf); if (fs.existsSync(f)) fs.unlinkSync(f); } catch { /* ignore */ }
+    }
+  });
 }
 
 export function registerExportHandlers(): void {

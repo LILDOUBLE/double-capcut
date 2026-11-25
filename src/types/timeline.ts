@@ -92,6 +92,8 @@ export interface Clip {
   rotation?: number;
   /** 9N 3D 透视：绕 X 轴俯仰角（度，-60..60，预览 CSS perspective，导出 ffmpeg perspective） */
   rotateX?: number;
+  /** 9O 视频防抖强度：0/undefined=关，1=推荐，2=最稳（导出 vidstab 双遍真渲染；预览不模拟） */
+  stabilize?: 0 | 1 | 2;
   /** 9N 3D 透视：绕 Y 轴偏航角（度，-60..60） */
   rotateY?: number;
   /** 剪映式入场/出场动画（预设 id，见 clip-animation.ts） */

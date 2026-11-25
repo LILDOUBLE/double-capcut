@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 25, 2026 (9N 3D 透视旋转X/Y)
+> **Last updated:** November 26, 2026 (9O 视频防抖)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -132,6 +132,13 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 ---
 
 ## New Features
+
+### 9O 视频防抖 **(in progress)**
+- 检查器·画面页新增「视频防抖」三档（关闭/推荐/最稳），对标剪映画面面板防抖开关；仅导出时生效（预览不模拟，UI 已标注）
+- 导出走 ffmpeg vidstab 双遍：主跑前每片段先跑 `vidstabdetect` 写 .trf（-f null 丢弃），主跑滤镜链 `setpts` 后插 `vidstabtransform=optzoom=1`（自动裁边防黑角）
+- 单轨 concat 与多轨合成两条导出路径都支持（主轨+画中画叠加轨均可防抖）；detect 失败自动降级为不防抖，导出不失败
+- DB 新列 `clips.stabilize`（INTEGER 0/1/2，ALTER 迁移）；.trf 临时文件写输出目录（相对名避开 Windows 盘符冒号转义坑）
+- 验证：`stabilize.test.ts` 7 用例；端到端走应用真实 planner 图渲染抖动素材，白盒质心抖动 MAD 12/10 → 0/0（降 100%）`E2E_VIDSTAB_OK`
 
 ### 剪辑页：转场入口 + 剪映式检查器 **(in progress)**
 

@@ -11,6 +11,7 @@ import { volumeKeyframes, volumeExprFromKeys } from './audio-keys';
 import { curvesToFFmpeg, highlightsShadowsFadeToFFmpeg, parseCurves } from './color-grades';
 import { colorEqFilterForClip, colorKeyframeMidpoint, colorKeyframes } from './color-keys';
 import { hasPerspective3d, perspective3dFilterExpr } from './perspective3d';
+import { vidstabTransformFilter, vidstabDetectFilter, stabTrfName, type StabilizeJob } from './stabilize';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from './color-wheels';
 import { planTrackLayout } from './multi-track-plan';
 import { planXfadeEdges, buildXfadeGraph } from './xfade-plan';
@@ -44,6 +45,8 @@ export interface ExportClipPayload {
   keyframes?: Array<{ time: number; property: string; value: number }>;
   denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number;
   cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
+  /** 9O 防抖强度：1=推荐 2=最稳（导出 vidstab 双遍；trf 文件由 IPC 层预扫描生成） */
+  stabilize?: 0 | 1 | 2;
   colorPreset?: string; curves?: string;
   colorWheels?: string; lutPath?: string;
   flipH?: boolean;
@@ -75,11 +78,13 @@ export interface ExportClipPayload {
  */
 export function buildClipVisualFilters(
   clip: ExportClipPayload,
-  opts: { fps: number; presetScale: number; speed: number; fadeIn: number; fadeOut: number; segDur: number; headPad: number; tailPad: number; alphaOpacity?: boolean },
+  opts: { fps: number; presetScale: number; speed: number; fadeIn: number; fadeOut: number; segDur: number; headPad: number; tailPad: number; alphaOpacity?: boolean; stabTrf?: string; stabLevel?: 1 | 2 },
 ): string[] {
   const { fps, presetScale, speed, fadeIn, fadeOut, segDur, headPad, tailPad, alphaOpacity } = opts;
   const videoFilters: string[] = [];
   if (speed !== 1) videoFilters.push(`setpts=${(1 / speed).toFixed(4)}*PTS`);
+  // 9O 防抖：transform 紧跟 setpts（源像素上稳定，再走缩放/旋转等几何；trf 由第一遍 detect 生成）
+  if (opts.stabTrf) videoFilters.push(vidstabTransformFilter(opts.stabTrf, opts.stabLevel ?? 1));
   if (presetScale !== 1) videoFilters.push(`scale=iw*${presetScale.toFixed(4)}:ih*${presetScale.toFixed(4)}`);
   if (clip.flipH) videoFilters.push('hflip');
   if (clip.flipV) videoFilters.push('vflip');
@@ -265,6 +270,8 @@ export interface MultiTrackGraph {
   videoLabel: string;
   audioLabel: string;
   totalDuration: number;
+  /** 9O 防抖：filterParts 里引用 <trfName> 的双遍任务（IPC 层第一遍跑 detect，第二遍主跑 transform） */
+  stabJobs: StabilizeJob[];
 }
 
 const EPS = 0.01;
@@ -278,9 +285,11 @@ export function buildMultiTrackGraph(
   visualClips: ExportClipPayload[],
   audioClips: ExportClipPayload[],
   sfx: Array<{ clip: ExportClipPayload; lavfi: string }>,
-  opts: { fps: number; presetScale: number; canvas: { w: number; h: number }; transitions?: Array<{ type: string; duration: number; clipAId: string; clipBId?: string }> },
+  opts: { fps: number; presetScale: number; canvas: { w: number; h: number }; jobId?: string; transitions?: Array<{ type: string; duration: number; clipAId: string; clipBId?: string }> },
 ): MultiTrackGraph {
   const { fps, presetScale, canvas } = opts;
+  const graphId = opts.jobId ?? 'g0';
+  const stabJobs: StabilizeJob[] = [];
   const idOf = (c: ExportClipPayload, i: number) => c.id ?? `__c${i}`;
   const idMap = new Map<string, ExportClipPayload>();
   visualClips.forEach((c, i) => idMap.set(idOf(c, i), c));
@@ -333,7 +342,10 @@ export function buildMultiTrackGraph(
     for (const gd of gapBeforeByIndex.get(k) ?? []) emitGap(gd);
     const idx = inputs.length;
     inputs.push({ path: clip.inputPath, ss: clip.trimStart, t: clip.duration * (clip.speed || 1) });
-    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration, headPad: xg.headPad[k] ?? 0, tailPad: xg.tailPad[k] ?? 0 });
+    const stabLevel = (clip.stabilize === 1 || clip.stabilize === 2) ? clip.stabilize : 0;
+    const stabTrf = stabLevel ? stabTrfName(graphId, idx) : undefined;
+    if (stabTrf) stabJobs.push({ inputIndex: idx, trfName: stabTrf, level: stabLevel as 1 | 2 });
+    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration, headPad: xg.headPad[k] ?? 0, tailPad: xg.tailPad[k] ?? 0, stabTrf, stabLevel: stabLevel as 1 | 2 });
     chain.push(`scale=${canvas.w}:${canvas.h}:force_original_aspect_ratio=disable`, 'setsar=1', 'format=yuv420p');
     filterParts.push(`[${idx}:v]${chain.join(',')}[vB${k}]`);
     // 自带声主轨片段 → [aB k]；轨静音/有有效联动音频时的视频自带声去重 → 等长静音
@@ -388,7 +400,10 @@ export function buildMultiTrackGraph(
     const clip = idMap.get(id)!;
     const idx = inputs.length;
     inputs.push({ path: clip.inputPath, ss: clip.trimStart, t: clip.duration * (clip.speed || 1) });
-    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: 0, fadeOut: 0, segDur: clip.duration, headPad: 0, tailPad: 0, alphaOpacity: true });
+    const stabLevel = (clip.stabilize === 1 || clip.stabilize === 2) ? clip.stabilize : 0;
+    const stabTrf = stabLevel ? stabTrfName(graphId, idx) : undefined;
+    if (stabTrf) stabJobs.push({ inputIndex: idx, trfName: stabTrf, level: stabLevel as 1 | 2 });
+    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: 0, fadeOut: 0, segDur: clip.duration, headPad: 0, tailPad: 0, alphaOpacity: true, stabTrf, stabLevel: stabLevel as 1 | 2 });
     chain.push(`scale=${canvas.w}:${canvas.h}:force_original_aspect_ratio=disable`, 'setsar=1', 'format=yuva420p', `setpts=PTS-STARTPTS+${clip.startTime.toFixed(4)}/TB`);
     filterParts.push(`[${idx}:v]${chain.join(',')}[oV${j}]`);
     const out = j === layout.overlayClipIds.length - 1 ? '[mov]' : `[ov${j}]`;
@@ -445,6 +460,7 @@ export function buildMultiTrackGraph(
     videoLabel: curV,
     audioLabel,
     totalDuration: layout.totalDuration,
+    stabJobs,
   };
 }
 

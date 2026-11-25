@@ -20,6 +20,7 @@ interface ClipUpdate {
   scale?: number;
   rotation?: number;
   rotateX?: number;
+  stabilize?: 0 | 1 | 2;
   rotateY?: number;
   animIn?: string;
   animOut?: string;
@@ -497,6 +498,23 @@ export function ClipPropertiesPanel({
                 onChange={(v) => update({ rotateY: v })}
                 defaultValue={0}
               />
+              {!isAudio && !isImage && (
+                <>
+              <div className="clip-properties-panel__section-title">视频防抖（导出时生效）</div>
+                <div className="clip-properties-panel__toggle-row">
+                  {([[0, '关闭'], [1, '推荐'], [2, '最稳']] as const).map(([lvl, label]) => (
+                    <button
+                      key={lvl}
+                      className={`clip-properties-panel__toggle-btn${(clip.stabilize ?? 0) === lvl ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                      onClick={() => update({ stabilize: lvl })}
+                      title={lvl === 0 ? '不做防抖' : lvl === 1 ? '轻度补偿（导出双遍分析，预览不模拟）' : '强补偿（大幅抖动，画面会裁边放大）'}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                </>
+              )}
               <SliderRow
                 label="不透明度"
                 min={0}
