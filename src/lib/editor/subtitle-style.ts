@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
  * 每条字幕可带独立样式；预览 CSS 与导出 ASS 共用同一份参数，保证所见即所得。
  */
 import type { SubtitleStyle } from '@/types/timeline';
+import { cueAssAnim, cueAssAnimMove } from './subtitle-anim';
 
 /** ASS 生成输入 cue（时间线绝对秒；导出端与字幕 startTime/endTime 结构均可映射到此）。 */
 export interface AssCue {
@@ -181,13 +182,15 @@ export function assTime(t: number): string {
 interface AssStyleRow {
   name: string;
   st: SubtitleStyle | undefined;
+  /** 9S 打字机：SecondaryColour 强制全透明（libass 未读字=Secondary；内联 \2c 的 alpha 会被忽略，必须 style 级） */
+  twMode?: boolean;
 }
-function toAssStyleLine({ name, st }: AssStyleRow): string {
+function toAssStyleLine({ name, st, twMode }: AssStyleRow): string {
   const s = st ?? {};
   const font = fontAss(s.fontId);
   const size = Math.round(s.fontSizePx ?? 58);
   const primary = hexToAssColor(s.colorHex);
-  const secondary = hexToAssColor(s.karaokeColorHex ?? '#FFD700');
+  const secondary = twMode ? '&HFF000000' : hexToAssColor(s.karaokeColorHex ?? '#FFD700');
   const outlineC = hexToAssColor(s.outlineHex ?? '#000000');
   const backC = s.bgStyle === 'box' ? hexToAssColorA(s.bgColorHex ?? '#000000', 0.5) : '&H80000000';
   const outline = Math.max(0, Math.round(s.outlinePx ?? 3));
@@ -236,19 +239,34 @@ export function buildAssDocument(subs: AssCue[]): string {
   const styleNames = new Map<string, string>();
   const styles: AssStyleRow[] = [{ name: 'Default', st: undefined }];
   let next = 1;
+  const twKey = (c: AssCue): string | null =>
+    c.style && c.style.animPreset === 'typewriter' && !c.karaoke ? JSON.stringify(c.style) + ':tw' : null;
   for (const c of sorted) {
     if (!c.style) continue;
     const key = JSON.stringify(c.style);
-    if (styleNames.has(key)) continue;
-    const name = `S${next++}`;
-    styleNames.set(key, name);
-    styles.push({ name, st: c.style });
+    if (!styleNames.has(key)) {
+      const name = `S${next++}`;
+      styleNames.set(key, name);
+      styles.push({ name, st: c.style });
+    }
+    const tk = twKey(c);
+    if (tk && !styleNames.has(tk)) {
+      const name = `S${next++}`;
+      styleNames.set(tk, name);
+      styles.push({ name, st: c.style, twMode: true });
+    }
   }
-  const styleFor = (c: AssCue): string => (c.style ? styleNames.get(JSON.stringify(c.style)) ?? 'Default' : 'Default');
+  const styleFor = (c: AssCue): string => {
+    if (!c.style) return 'Default';
+    const tk = twKey(c);
+    if (tk) return styleNames.get(tk) ?? 'Default';
+    return styleNames.get(JSON.stringify(c.style)) ?? 'Default';
+  };
 
   const lines: string[] = [];
   for (const c of sorted) {
     const ws = c.karaoke ? (c.words ?? []).filter((w) => w.end > w.start) : [];
+    const karaokeLine = ws.length > 0;
     let body: string;
     if (ws.length > 0) {
       // libass 卡拉OK语义：\k 已读部分用 PrimaryColour、未读用 SecondaryColour，
@@ -266,12 +284,26 @@ export function buildAssDocument(subs: AssCue[]): string {
       const t = escAss(c.text.trim());
       body = t || '\\h·';
     }
+    // 9S：入场动画（卡拉OK cue 优先卡拉OK \k，不叠加动画）
+    let animTag = '';
+    if (!karaokeLine && c.style?.animPreset) {
+      const anim = cueAssAnim(c.style, c.text, c.start, c.end, karaokeLine);
+      if (anim) {
+        if (anim.body !== null) body = anim.body;
+        else animTag = anim.tag;
+      }
+      const mv = cueAssAnimMove(c.style, assAnchor(c.style).x, assAnchor(c.style).y);
+      if (mv && !(c.style.motion?.length)) {
+        // 位移类动画走 \move（与 9M motion 同锚点；motion 已存在时 motion 优先）
+        animTag = mv + animTag;
+      }
+    }
     const fade: string[] = [];
     if ((c.style?.fadeInSec ?? 0) > 0 || (c.style?.fadeOutSec ?? 0) > 0) {
       fade.push(`{\\fad(${Math.round((c.style?.fadeInSec ?? 0) * 1000)},${Math.round((c.style?.fadeOutSec ?? 0) * 1000)})}`);
     }
     const move = cueAssMoveTag(c.style, c.start, c.end);
-    lines.push(`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},${styleFor(c)},,0,0,0,,${fade.join('')}${move}${body}`);
+    lines.push(`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},${styleFor(c)},,0,0,0,,${fade.join('')}${move}${animTag}${body}`);
   }
 
   return [

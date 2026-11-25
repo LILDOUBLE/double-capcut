@@ -1,4 +1,4 @@
-import "./main-CS5NP-dy.js";
+import "./main-B8_XIdLp.js";
 import "electron";
 import "node:fs/promises";
 import "node:fs";

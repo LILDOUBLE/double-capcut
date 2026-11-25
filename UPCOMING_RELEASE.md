@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 26, 2026 (9R 蒙版导出真渲染)
+> **Last updated:** November 26, 2026 (9S 文字入场动画)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -132,6 +132,11 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 ---
 
 ## New Features
+
+### 9S 文字入场动画 **(committed)**
+- 字幕样式条新增「动画」下拉 10 款：打字机 / 弹出 / 弹跳 / 上浮 / 下落 / 左滑入 / 右滑入 / 旋转 / 放大 / 缩小
+- 预览按播放头确定性计算入场（拖播放头画面正确、不重放 CSS 动画）；导出 ASS 真渲染：打字机=逐字 `\k`+透明 Secondary、位移类=`\move`、变换类=`\t`
+- 与 9M 自定义位移共存：设了 motion 关键帧时 motion 优先；与卡拉OK同开时卡拉OK优先
 
 ### 9R 蒙版导出真渲染 **(committed)**
 - 片段「蒙版」此前只在预览生效，导出成片丢失遮罩；现在导出 ffmpeg 链用 geq 逐像素乘遮罩函数真渲染。

@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import type { SubtitleCue, SubtitleStyle } from '@/types/timeline';
 import { SUBTITLE_FONTS } from '@/lib/editor/subtitle-style';
+import { TEXT_ANIM_PRESETS } from '@/lib/editor/subtitle-anim';
 
 interface Props {
   cue: SubtitleCue;
@@ -176,6 +177,18 @@ export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete }: Props) {
         title="渐变字开/关"
         onClick={() => patch({ gradientColorHex: st.gradientColorHex ? undefined : (st.gradientColorHex ?? '#40A9FF') })}
       >渐</button>
+      <span className="subtitle-style-bar__label">动画</span>
+      <select
+        className="subtitle-style-bar__select"
+        title="入场动画（预览实时；导出 ASS 真渲染；打字机/卡拉OK同开时卡拉OK优先）"
+        value={st.animPreset ?? ''}
+        onChange={(e) => patch({ animPreset: e.target.value || undefined })}
+      >
+        <option value="">无</option>
+        {TEXT_ANIM_PRESETS.map((p) => (
+          <option key={p.id} value={p.id}>{p.label}</option>
+        ))}
+      </select>
       <span className="subtitle-style-bar__label">位移</span>
       <input
         className="subtitle-style-bar__num"

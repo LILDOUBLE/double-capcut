@@ -239,6 +239,8 @@ export interface SubtitleStyle {
   fadeInSec?: number;
   /** 淡出（秒） */
   fadeOutSec?: number;
+  /** 9S：入场动画预设 id（见 subtitle-anim.TEXT_ANIM_PRESETS） */
+  animPreset?: string;
 }
 
 export interface SubtitleCue {

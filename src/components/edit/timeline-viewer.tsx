@@ -7,6 +7,7 @@ import { toFileUrl } from '@/lib/utils/file-url';
 import type { PlaybackProxyMode } from '@/lib/editor/playback-engine';
 import { karaokeSegments } from '@/lib/editor/subtitle-operations';
 import { subtitlePosToCss, subtitleStyleToCss, subtitleGradientCss, karaokeActiveColorCss } from '@/lib/editor/subtitle-style';
+import { cueAnimCss, cueAnimCharCount } from '@/lib/editor/subtitle-anim';
 
 interface TimelineViewerProps {
   timeline?: Timeline;
@@ -191,12 +192,30 @@ export function TimelineViewer({
           if (cues.length === 0) return null;
           return (
             <div className="timeline-viewer__subtitle-overlay" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', containerType: 'size' }}>
-              {cues.map((c) => (
-                <span
-                  key={c.id}
-                  className="timeline-viewer__subtitle-line"
-                  style={{ display: 'block', ...subtitlePosToCss(c.style, currentTime - c.startTime), ...subtitleStyleToCss(c.style), ...subtitleGradientCss(c.style) }}
-                >
+              {cues.map((c) => {
+                // 9S：入场动画（确定性按 cueTime 计算，拖动播放头也正确）
+                const cueTimeS = currentTime - c.startTime;
+                const anim = cueAnimCss(c.style, cueTimeS);
+                const shown = c.karaoke
+                  ? null
+                  : (() => {
+                      const n = cueAnimCharCount(c.style, cueTimeS, [...c.text].length, c.endTime - c.startTime);
+                      return n < [...c.text].length ? [...c.text].slice(0, n).join('') : c.text;
+                    })();
+                const basePos = subtitlePosToCss(c.style, cueTimeS);
+                return (
+                  <span
+                    key={c.id}
+                    className="timeline-viewer__subtitle-line"
+                    style={{
+                      display: 'block',
+                      ...basePos,
+                      ...subtitleStyleToCss(c.style),
+                      ...subtitleGradientCss(c.style),
+                      ...anim,
+                      transform: [basePos.transform, anim.transform].filter(Boolean).join(' ') || undefined,
+                    }}
+                  >
                   {c.karaoke
                     ? karaokeSegments(c, currentTime).map((seg, i) => (
                         <span
@@ -204,9 +223,10 @@ export function TimelineViewer({
                           style={seg.active ? { color: karaokeActiveColorCss(c.style), WebkitTextStroke: undefined, textShadow: 'none' } : undefined}
                         >{seg.text}</span>
                       ))
-                    : c.text}
+                    : shown}
                 </span>
-              ))}
+                );
+              })}
             </div>
           );
         })()}
