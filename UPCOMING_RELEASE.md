@@ -7,17 +7,24 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ---
 
-## 轨道手感增强（对照 OpenCut-classic 源码） **(in progress)**
+## 轨道手感增强（对照 OpenCut-classic 源码） **(committed)**
 - 播放中播放头自动跟随：跑出视口即滚动到视口中央（OpenCut handlePlaybackUpdate 同款语义）
 - 拖片段/修剪柄接近视口左右边缘自动横向滚动（OpenCut use-edge-auto-scroll 同款：边缘 100px 内按距离加速，最高 15px/帧）
 - 拖拽片段"浮起"反馈：dragging 态半透明+阴影+上浮，多选整组一起浮起（React state 传递，跨轨 remount 不丢）
 
-## 第九批 9A：缓动曲线 / 声像 / 自动闪避 **(in progress)**
+## 第九批 9A：缓动曲线 / 声像 / 自动闪避 **(committed)**
 - 关键帧缓动曲线库 `src/lib/editor/easing.ts`：20+ 曲线中文标签（线性/二次/三次/四次/正弦/指数/回弹/ elastic 等 In/Out/InOut），剪映语义=easing 挂在"到达下一关键帧"段上；检查器关键帧列表逐条缓动下拉；`setKeyframeEasing` 操作；旧数据无 easing 保持线性兼容
 - 声像 Panning：`Clip.pan`（-1 左 / 1 右），预览 StereoPannerNode 统一输出拓扑（reconnectToOutput，语音滤镜不绕过）；音频页声像滑杆（左/中/右）；导出 `aformat=channel_layouts=stereo,pan=stereo|c0=k*c0|c1=k*c1`（实测 pan=0.75 → 左 -36.1dB / 右 -24.1dB；ffmpeg pan 系数必须在前、单声道素材必须先转立体声）
 - 自动闪避 Ducking：`Track.ducking`（轨道头「闪」=本轨为音乐，对话有声时自动压低）+ `Track.isDuckTarget`（「话」=对话目标轨）；预览引擎按目标轨有声区间平滑压低；导出侧多轨混音 ducking 后续批补
 - DB 新列迁移：`keyframes.easing`、`clips.pan`、`tracks.ducking`、`tracks.is_duck_target`（ALTER + legacy 重建列名按 DDL 过滤，PRAGMA 不再 prepare）
 - 测试：新增 `tests/lib/editor/easing-ducking.test.ts`（端点收敛/方向性/段语义/旧数据兼容）；`KeyframeRow.property` 放宽为 string；tsc 干净，tests/lib/editor + tests/electron/db 164 passed
+
+## 第九批 9B：音频效果链 **(in progress)**
+- 检查器音频页新增「音频效果」段：降噪/压缩开关 + 低频/中频/高频 EQ 滑杆(-12..12dB) + 混响强度滑杆(0..1)
+- 预览：WebAudio 统一效果链（BiquadFilter lowshelf/peaking/highshelf + DynamicsCompressor + feedback-delay 混响 dry/wet 并联），人声分离滤波并入同一链；设置签名不变不重建
+- 导出：ffmpeg `bass/equalizer/treble/acompressor/aecho` 多抽头混响（衰减数=抽头数是 ffmpeg 硬约束，实测 `aecho=1.0:0.9:80|160|320:0.65|0.45|0.33` 通过）；`src/lib/editor/audio-fx.ts` 预览/导出同源
+- DB：clips 新增 denoise/eq_low/eq_mid/eq_high/compress/reverb 六列（ALTER 迁移），upsertClip 46 列；音频效果链语音分离从 exports 内联迁移进 audio-fx（行为对齐）
+- 测试：audio-fx.test.ts 9 用例（激活判定/滤镜顺序/aecho 抽头约束），tests/lib/editor 169 全绿
 
 ## Highlights
 

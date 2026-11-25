@@ -50,6 +50,7 @@ export function ExportTab() {
         soundEffect: clip.soundEffect,
         pitch: clip.pitch ?? 1,
         pan: clip.pan ?? 0,
+        denoise: clip.denoise, eqLow: clip.eqLow, eqMid: clip.eqMid, eqHigh: clip.eqHigh, compress: clip.compress, reverb: clip.reverb,
       }];
     });
   }, [activeTimeline.clips, state.assets]);

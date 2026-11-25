@@ -184,6 +184,12 @@ export function clipFromRow(
     soundEffect: typeof row['sound_effect'] === 'string' && row['sound_effect'] ? row['sound_effect'] : undefined,
     pitch: num(row['pitch'], 1) !== 1 ? num(row['pitch'], 1) : undefined,
     pan: num(row['pan'], 0) !== 0 ? num(row['pan'], 0) : undefined,
+    denoise: num(row['denoise'], 0) === 1 || undefined,
+    eqLow: num(row['eq_low'], 0) || undefined,
+    eqMid: num(row['eq_mid'], 0) || undefined,
+    eqHigh: num(row['eq_high'], 0) || undefined,
+    compress: num(row['compress'], 0) === 1 || undefined,
+    reverb: num(row['reverb'], 0) || undefined,
     keyframes,
     linkedClipIds: (() => {
       const raw = row['linked_clip_id'] ?? row['linked_clip_ids'];
@@ -430,6 +436,12 @@ export function clipToRow(clip: Clip, timelineId: string): Record<string, unknow
     sound_effect: clip.soundEffect ?? null,
     pitch: clip.pitch ?? 1,
     pan: clip.pan ?? 0,
+    denoise: clip.denoise ? 1 : 0,
+    eq_low: clip.eqLow ?? 0,
+    eq_mid: clip.eqMid ?? 0,
+    eq_high: clip.eqHigh ?? 0,
+    compress: clip.compress ? 1 : 0,
+    reverb: clip.reverb ?? 0,
   };
 }
 

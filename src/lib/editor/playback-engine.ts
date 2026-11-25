@@ -5,6 +5,7 @@ import { interpolateProperty, fadeEnvelope } from './timeline-operations';
 import { isOverlapTransition, transitionFrameVisual, maskVisual } from './transition-render';
 import { clipAnimVisual } from './clip-animation';
 import { findSoundEffect } from './sound-effects';
+import { buildAudioFxChain, audioFxActive, clipAudioFx, type AudioFxChain } from './audio-fx';
 import type { SoundEffectPreset } from './sound-effects';
 import { toFileUrl } from '@/lib/utils/file-url';
 import { mediaDebug, mediaDebugWarn } from '@/lib/debug/media-debug';
@@ -67,7 +68,7 @@ export class PlaybackEngine {
   private trackVolumes = new Map<string, number>();
   private audioContext: AudioContext | null = null;
   private mediaAudioNodes = new Map<HTMLMediaElement, { source: MediaElementAudioSourceNode; gain: GainNode; panner: StereoPannerNode | null }>();
-  private voiceFilterChains = new Map<HTMLMediaElement, BiquadFilterNode[]>();
+  private audioFxChains = new Map<HTMLMediaElement, { chain: AudioFxChain | null; sig: string }>();
   // 自动闪避：开启 ducking 的轨 与 作为避让目标的对话轨（setTimeline 时重建）
   private duckingTrackIds = new Set<string>();
   private duckTargetTrackIds = new Set<string>();
@@ -521,51 +522,40 @@ export class PlaybackEngine {
   }
 
   /**
-   * 剪映"语音分离"预览近似：keepAmbient=低通留环境声，isolateVoice=带通留人声。
-   * （剪映真人声分离是 AI 模型；预览用滤波器近似方向，导出同滤波链。）
+   * 音频效果链预览（9B）：降噪/EQ/压缩/混响 + 人声分离滤波，统一一条 WebAudio 链。
+   * 设置签名未变时跳过重建；无效果时回到 source→gain 直连。
    */
-  private applyVoiceFilter(el: HTMLMediaElement, mode?: string): void {
+  private applyAudioFx(el: HTMLMediaElement, clip: { voiceMode?: string; denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number }): void {
     const ctx = this.audioContext;
     if (!ctx) return;
-    let chain = this.voiceFilterChains.get(el);
-    const want = mode === 'keepAmbient' || mode === 'isolateVoice' ? mode : null;
-    if (!want) {
-      if (chain) {
-        try { chain[0].disconnect(); chain[chain.length - 1].disconnect(); } catch {}
-        this.voiceFilterChains.delete(el);
-        // 重新直连 source→gain→(panner→)destination
-        const node = this.mediaAudioNodes.get(el);
-        if (node) this.reconnectToOutput(el, node);
-      }
-      return;
-    }
     const node = this.mediaAudioNodes.get(el);
     if (!node) return;
-    if (!chain) {
-      chain = want === 'keepAmbient'
-        ? [ctx.createBiquadFilter()]
-        : [ctx.createBiquadFilter(), ctx.createBiquadFilter()];
-      this.voiceFilterChains.set(el, chain);
-    }
-    if (want === 'keepAmbient') {
-      const lp = chain[0] as BiquadFilterNode;
-      lp.type = 'lowpass';
-      lp.frequency.value = 500;
-    } else {
-      const hp = chain[0] as BiquadFilterNode;
-      hp.type = 'highpass';
-      hp.frequency.value = 200;
-      const lp = chain[1] as BiquadFilterNode;
-      lp.type = 'lowpass';
-      lp.frequency.value = 3400;
-    }
-    // 拓扑：source → filters → gain → (panner→) destination
+    const fx = clipAudioFx(clip);
+    const sig = `${clip.voiceMode ?? ''}|${fx ? JSON.stringify(fx) : ''}`;
+    const prev = this.audioFxChains.get(el);
+    if (prev && prev.sig === sig) return;
+    if (prev) { prev.chain?.dispose(); this.audioFxChains.delete(el); }
+
     try { node.gain.disconnect(); } catch {}
     node.source.disconnect();
-    let prev: AudioNode = node.source;
-    for (const f of chain) { prev.connect(f); prev = f; }
-    prev.connect(node.gain);
+    if (!audioFxActive(fx, clip.voiceMode)) {
+      node.source.connect(node.gain);
+      this.reconnectToOutput(el, node);
+      this.audioFxChains.set(el, { chain: null, sig });
+      return;
+    }
+    const chain = buildAudioFxChain(ctx, fx, clip.voiceMode);
+    if (!chain) {
+      node.source.connect(node.gain);
+      this.reconnectToOutput(el, node);
+      this.audioFxChains.set(el, { chain: null, sig });
+      return;
+    }
+    // 拓扑：source → [效果链] → gain → (panner→) destination
+    chain.feed(node.source);
+    chain.exit.connect(node.gain);
     this.reconnectToOutput(el, node);
+    this.audioFxChains.set(el, { chain, sig });
   }
 
   /** gain 之后的输出接线：有声像时经 panner，否则直连 destination。拓扑唯一入口。 */
@@ -1355,7 +1345,7 @@ export class PlaybackEngine {
       if (videoEl && entry.asset.type === 'video' && timingMatches) {
         // Use the video element for audio — unmute it and set volume
         this.setMediaElementGain(videoEl, vol, vol === 0, { pan: entry.clip.pan, duckSmooth: ducked });
-        this.applyVoiceFilter(videoEl, entry.clip.voiceMode);
+        this.applyAudioFx(videoEl, entry.clip);
         newVideoElsUsedForAudio.add(poolEntry.clipId);
 
         // Clean up any stale <audio> element for this clip
@@ -1383,7 +1373,7 @@ export class PlaybackEngine {
       }
 
       this.setMediaElementGain(el, vol, false, { pan: entry.clip.pan, duckSmooth: ducked });
-      this.applyVoiceFilter(el, entry.clip.voiceMode);
+      this.applyAudioFx(el, entry.clip);
       const ready = el.readyState >= 2;
       const driftThreshold = entry.asset.type === 'video'
         ? PlaybackEngine.VIDEO_AUDIO_DRIFT_CORRECTION_SECONDS

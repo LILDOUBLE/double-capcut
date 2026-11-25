@@ -32,8 +32,8 @@
 - 🟡 人声分离是 BiquadFilter 近似（剪映是模型级）
 - ✅ 声像 Panning（Clip.pan -1~1，预览 StereoPannerNode，导出 ffmpeg pan 实测 L-12dB/R原音量；单声道素材先 aformat 转立体声）
 - ✅ 自动闪避 Ducking（轨道头「闪」=音乐轨自动压低 /「话」=对话目标轨，预览引擎平滑压低；导出侧多轨混音 ducking 后续批补）
-- ❌ 音频效果链：EQ、压缩、混响、延迟、合唱、 distortion
-- ❌ 降噪（OpenReel 三段式：音色/宽带/低频）
+- ✅ 音频效果链：EQ 低/中/高(dB)、压缩、混响、降噪、人声分离（9B：检查器「音频效果」段；预览 WebAudio Biquad/DynamicsCompressor/feedback-delay 链，导出 ffmpeg bass/equalizer/treble/acompressor/aecho 多抽头实测；audio-fx.ts 预览导出同源）
+- 🟡 降噪：近似（highpass 去低频 rumble；OpenReel 三段式/AI 降噪待接模型）
 - ❌ 智能踩点（节拍检测自动生成标记）
 - ❌ 音频关键帧导出（预览有包络，导出只落整体音量——待修）
 

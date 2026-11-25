@@ -51,6 +51,13 @@ export interface Clip {
   volume: number;         // 0–2, default 1 (1 = unity, >1 = boost)
   /** 声像 -1(左)..1(右)，0 居中（预览 StereoPanner，导出 pan 滤镜） */
   pan?: number;
+  /** 音频效果链（9B，剪映式）：降噪 / EQ 低中高(dB) / 压缩 / 混响 0..1 */
+  denoise?: boolean;
+  eqLow?: number;
+  eqMid?: number;
+  eqHigh?: number;
+  compress?: boolean;
+  reverb?: number;
   flipH: boolean;
   flipV: boolean;
   /** 变换：位置为画面宽高千分比偏移（剪映式位置 X/Y），缩放 0.1–10，旋转度数 */

@@ -9,6 +9,7 @@ import {
   soundEffectLavfi,
   type SoundEffectPreset,
 } from '@/lib/editor/sound-effects';
+import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
 
 interface ExportSubtitleCue {
   start: number;
@@ -40,6 +41,7 @@ interface ExportParams {
     soundEffect?: string;
     pitch?: number;
     pan?: number;
+    denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number;
     flipH?: boolean;
     flipV?: boolean;
     posX?: number;
@@ -284,10 +286,13 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
         const pp = Math.max(0.5, Math.min(2, pitch));
         audioFilters.push(`aresample=48000,asetrate=48000*${pp.toFixed(3)},aresample=48000,atempo=${(1 / pp).toFixed(3)}`);
       }
-      if (clip.voiceMode === 'keepAmbient') {
-        audioFilters.push(`lowpass=f=500`);
-      } else if (clip.voiceMode === 'isolateVoice') {
-        audioFilters.push(`highpass=f=200,lowpass=f=3400`);
+      {
+        // 9B 音频效果链（降噪/EQ/压缩/混响 + 人声分离，与预览 audio-fx 同源）
+        const fxChain = audioFxToFFmpeg(
+          { denoise: clip.denoise, eqLow: clip.eqLow, eqMid: clip.eqMid, eqHigh: clip.eqHigh, compress: clip.compress, reverb: clip.reverb },
+          clip.voiceMode,
+        );
+        if (fxChain) audioFilters.push(fxChain);
       }
       if (volume !== 1) {
         audioFilters.push(`volume=${volume}`);

@@ -33,6 +33,12 @@ interface ClipUpdate {
   soundEffect?: string;
   pitch?: number;
   pan?: number;
+  denoise?: boolean;
+  eqLow?: number;
+  eqMid?: number;
+  eqHigh?: number;
+  compress?: boolean;
+  reverb?: number;
   contrast?: number;
   saturate?: number;
 }
@@ -515,6 +521,66 @@ export function ClipPropertiesPanel({
               value={clip.pan ?? 0}
               decimals={2}
               onChange={(v) => update({ pan: v })}
+              defaultValue={0}
+            />
+          </div>
+
+          <div className="clip-properties-panel__section">
+            <div className="clip-properties-panel__section-title">音频效果</div>
+            <div className="clip-properties-panel__toggle-row" style={{ marginBottom: 8 }}>
+              <button
+                className={`clip-properties-panel__toggle-btn${clip.denoise ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ denoise: clip.denoise ? undefined : true })}
+                title="降低低频底噪（近似，剪映为 AI 降噪）"
+              >
+                降噪
+              </button>
+              <button
+                className={`clip-properties-panel__toggle-btn${clip.compress ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                onClick={() => update({ compress: clip.compress ? undefined : true })}
+                title="压平动态、提升响度（ Loudness Normalize 近似）"
+              >
+                压缩
+              </button>
+            </div>
+            <SliderRow
+              label="低频"
+              min={-12}
+              max={12}
+              step={0.5}
+              value={clip.eqLow ?? 0}
+              decimals={1}
+              onChange={(v) => update({ eqLow: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="中频"
+              min={-12}
+              max={12}
+              step={0.5}
+              value={clip.eqMid ?? 0}
+              decimals={1}
+              onChange={(v) => update({ eqMid: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="高频"
+              min={-12}
+              max={12}
+              step={0.5}
+              value={clip.eqHigh ?? 0}
+              decimals={1}
+              onChange={(v) => update({ eqHigh: v || undefined })}
+              defaultValue={0}
+            />
+            <SliderRow
+              label="混响"
+              min={0}
+              max={1}
+              step={0.05}
+              value={clip.reverb ?? 0}
+              decimals={2}
+              onChange={(v) => update({ reverb: v || undefined })}
               defaultValue={0}
             />
           </div>
