@@ -133,7 +133,7 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
-### 9V 智能去气口 **（in progress）**
+### 9V 智能去气口 **（committed）**
 - 工具栏新增剪刀按钮：ffmpeg silencedetect 检测长静音，自动切开→删除→澜漪闭合（剪映「智能剪口播」本地近似，零外部依赖）
 - 切点保护 0.12s 防切字；字幕与词级时间戳同步平移；悬空转场自动清理；同素材多片段只检测一次
 
