@@ -241,6 +241,8 @@ export interface SubtitleStyle {
   fadeOutSec?: number;
   /** 9S：入场动画预设 id（见 subtitle-anim.TEXT_ANIM_PRESETS） */
   animPreset?: string;
+  /** 9T：花字样式 id（见 subtitle-huazi.HUAZI_PRESETS；记录来源便于 UI 高亮） */
+  huaziId?: string;
 }
 
 export interface SubtitleCue {

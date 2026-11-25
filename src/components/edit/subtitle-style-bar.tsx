@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import type { SubtitleCue, SubtitleStyle } from '@/types/timeline';
 import { SUBTITLE_FONTS } from '@/lib/editor/subtitle-style';
 import { TEXT_ANIM_PRESETS } from '@/lib/editor/subtitle-anim';
+import { HUAZI_PRESETS, applyHuaziPreset } from '@/lib/editor/subtitle-huazi';
 
 interface Props {
   cue: SubtitleCue;
@@ -46,6 +47,18 @@ export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete }: Props) {
       >
         {SUBTITLE_FONTS.map((f) => (
           <option key={f.id} value={f.id}>{f.label}</option>
+        ))}
+      </select>
+      <span className="subtitle-style-bar__label">花字</span>
+      <select
+        className="subtitle-style-bar__select"
+        title="花字样式（一键整套字色/描边/底盒/渐变；保留已选动画与位移关键帧；导出 ASS 真渲染，渐变字导出取主色近似）"
+        value={st.huaziId ?? ''}
+        onChange={(e) => patch(applyHuaziPreset(st, e.target.value))}
+      >
+        <option value="">—</option>
+        {HUAZI_PRESETS.map((p) => (
+          <option key={p.id} value={p.id}>{p.label}</option>
         ))}
       </select>
       <input
