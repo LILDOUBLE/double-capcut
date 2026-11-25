@@ -21,6 +21,7 @@ import { planTrackLayout } from '@/lib/editor/multi-track-plan';
 import { probeVideoFrameSize } from '../lib/video-frame-size.js';
 import { buildAssDocument } from '@/lib/editor/subtitle-style';
 import { vidstabDetectFilter, vidstabTransformFilter, stabTrfName, type StabilizeJob } from '@/lib/editor/stabilize';
+import { frameInterpolationActive, minterpolateFilter } from '@/lib/editor/frame-interp';
 import type { SubtitleStyle } from '@/types/timeline';
 
 interface ExportSubtitleCue {
@@ -78,6 +79,7 @@ interface ExportParams {
     rotateX?: number;
     rotateY?: number;rotateX?: number;
     stabilize?: 0 | 1 | 2;
+    frameInterpolation?: 0 | 1 | 2;
     animIn?: string;
     animOut?: string;
     animDuration?: number;
@@ -543,7 +545,12 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       videoFilters.push(`eq=contrast=1.25`);
     }
     // FPS
-    videoFilters.push(`fps=${fps}`);
+    // 9P 智能补帧：慢放+开档时 minterpolate 直接补到输出帧率（替代 fps 重采样）
+    if (frameInterpolationActive(clip.frameInterpolation, speed)) {
+      videoFilters.push(minterpolateFilter(clip.frameInterpolation as 1 | 2, fps));
+    } else {
+      videoFilters.push(`fps=${fps}`);
+    }
 
     // 淡入淡出（在 setpts/fps 之后按输出时间轴计算）
     // 9F 冻结补长 + 淡入淡出顺序：tpad 先补克隆帧，fade 再按补长后的时间轴定位

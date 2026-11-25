@@ -21,6 +21,7 @@ interface ClipUpdate {
   rotation?: number;
   rotateX?: number;
   stabilize?: 0 | 1 | 2;
+  frameInterpolation?: 0 | 1 | 2;
   rotateY?: number;
   animIn?: string;
   animOut?: string;
@@ -508,6 +509,19 @@ export function ClipPropertiesPanel({
                       className={`clip-properties-panel__toggle-btn${(clip.stabilize ?? 0) === lvl ? ' clip-properties-panel__toggle-btn--active' : ''}`}
                       onClick={() => update({ stabilize: lvl })}
                       title={lvl === 0 ? '不做防抖' : lvl === 1 ? '轻度补偿（导出双遍分析，预览不模拟）' : '强补偿（大幅抖动，画面会裁边放大）'}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              <div className="clip-properties-panel__section-title">智能补帧（慢放导出时生效）</div>
+                <div className="clip-properties-panel__toggle-row">
+                  {([[0, '关闭'], [1, '标准'], [2, '丝滑']] as const).map(([lvl, label]) => (
+                    <button
+                      key={lvl}
+                      className={`clip-properties-panel__toggle-btn${(clip.frameInterpolation ?? 0) === lvl ? ' clip-properties-panel__toggle-btn--active' : ''}`}
+                      onClick={() => update({ frameInterpolation: lvl })}
+                      title={lvl === 0 ? '慢放保持重复帧（默认）' : lvl === 1 ? '标准：相邻帧混合补帧，快，导出耗时略增' : '丝滑：光流运动估计生成中间帧，慢放最顺滑但导出明显变慢'}
                     >
                       {label}
                     </button>

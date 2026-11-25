@@ -12,6 +12,7 @@ import { curvesToFFmpeg, highlightsShadowsFadeToFFmpeg, parseCurves } from './co
 import { colorEqFilterForClip, colorKeyframeMidpoint, colorKeyframes } from './color-keys';
 import { hasPerspective3d, perspective3dFilterExpr } from './perspective3d';
 import { vidstabTransformFilter, vidstabDetectFilter, stabTrfName, type StabilizeJob } from './stabilize';
+import { frameInterpolationActive, minterpolateFilter } from './frame-interp';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from './color-wheels';
 import { planTrackLayout } from './multi-track-plan';
 import { planXfadeEdges, buildXfadeGraph } from './xfade-plan';
@@ -47,6 +48,7 @@ export interface ExportClipPayload {
   cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
   /** 9O 防抖强度：1=推荐 2=最稳（导出 vidstab 双遍；trf 文件由 IPC 层预扫描生成） */
   stabilize?: 0 | 1 | 2;
+  frameInterpolation?: 0 | 1 | 2;
   colorPreset?: string; curves?: string;
   colorWheels?: string; lutPath?: string;
   flipH?: boolean;
@@ -78,7 +80,7 @@ export interface ExportClipPayload {
  */
 export function buildClipVisualFilters(
   clip: ExportClipPayload,
-  opts: { fps: number; presetScale: number; speed: number; fadeIn: number; fadeOut: number; segDur: number; headPad: number; tailPad: number; alphaOpacity?: boolean; stabTrf?: string; stabLevel?: 1 | 2 },
+  opts: { fps: number; presetScale: number; speed: number; fadeIn: number; fadeOut: number; segDur: number; headPad: number; tailPad: number; alphaOpacity?: boolean; stabTrf?: string; stabLevel?: 1 | 2; frameInterpolation?: 0 | 1 | 2 },
 ): string[] {
   const { fps, presetScale, speed, fadeIn, fadeOut, segDur, headPad, tailPad, alphaOpacity } = opts;
   const videoFilters: string[] = [];
@@ -191,7 +193,12 @@ export function buildClipVisualFilters(
   } else if (clip.mixMode === 'overlay') {
     videoFilters.push(`eq=contrast=1.25`);
   }
-  videoFilters.push(`fps=${fps}`);
+  // 9P 智能补帧：慢放+开档时用 minterpolate 直接补到输出帧率（含 fps 重采样语义）
+  if (frameInterpolationActive(opts.frameInterpolation, speed)) {
+    videoFilters.push(minterpolateFilter(opts.frameInterpolation as 1 | 2, fps));
+  } else {
+    videoFilters.push(`fps=${fps}`);
+  }
   {
     const hp = headPad > 0.005 ? headPad : 0;
     const tp2 = tailPad > 0.005 ? tailPad : 0;
@@ -345,7 +352,7 @@ export function buildMultiTrackGraph(
     const stabLevel = (clip.stabilize === 1 || clip.stabilize === 2) ? clip.stabilize : 0;
     const stabTrf = stabLevel ? stabTrfName(graphId, idx) : undefined;
     if (stabTrf) stabJobs.push({ inputIndex: idx, trfName: stabTrf, level: stabLevel as 1 | 2 });
-    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration, headPad: xg.headPad[k] ?? 0, tailPad: xg.tailPad[k] ?? 0, stabTrf, stabLevel: stabLevel as 1 | 2 });
+    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: clip.fadeIn ?? 0, fadeOut: clip.fadeOut ?? 0, segDur: clip.duration, headPad: xg.headPad[k] ?? 0, tailPad: xg.tailPad[k] ?? 0, stabTrf, stabLevel: stabLevel as 1 | 2, frameInterpolation: clip.frameInterpolation });
     chain.push(`scale=${canvas.w}:${canvas.h}:force_original_aspect_ratio=disable`, 'setsar=1', 'format=yuv420p');
     filterParts.push(`[${idx}:v]${chain.join(',')}[vB${k}]`);
     // 自带声主轨片段 → [aB k]；轨静音/有有效联动音频时的视频自带声去重 → 等长静音
@@ -403,7 +410,7 @@ export function buildMultiTrackGraph(
     const stabLevel = (clip.stabilize === 1 || clip.stabilize === 2) ? clip.stabilize : 0;
     const stabTrf = stabLevel ? stabTrfName(graphId, idx) : undefined;
     if (stabTrf) stabJobs.push({ inputIndex: idx, trfName: stabTrf, level: stabLevel as 1 | 2 });
-    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: 0, fadeOut: 0, segDur: clip.duration, headPad: 0, tailPad: 0, alphaOpacity: true, stabTrf, stabLevel: stabLevel as 1 | 2 });
+    const chain = buildClipVisualFilters(clip, { fps, presetScale, speed: clip.speed || 1, fadeIn: 0, fadeOut: 0, segDur: clip.duration, headPad: 0, tailPad: 0, alphaOpacity: true, stabTrf, stabLevel: stabLevel as 1 | 2, frameInterpolation: clip.frameInterpolation });
     chain.push(`scale=${canvas.w}:${canvas.h}:force_original_aspect_ratio=disable`, 'setsar=1', 'format=yuva420p', `setpts=PTS-STARTPTS+${clip.startTime.toFixed(4)}/TB`);
     filterParts.push(`[${idx}:v]${chain.join(',')}[oV${j}]`);
     const out = j === layout.overlayClipIds.length - 1 ? '[mov]' : `[ov${j}]`;

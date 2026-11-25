@@ -208,6 +208,7 @@ export function clipFromRow(
     rotateX: (row['rotate_x'] as number | null) || undefined,
     stabilize: (((row['stabilize'] as number | null) ?? 0) === 2 ? 2 : ((row['stabilize'] as number | null) ?? 0) === 1 ? 1 : undefined),
     rotateY: (row['rotate_y'] as number | null) || undefined,
+    frameInterpolation: (((row['frame_interpolation'] as number | null) ?? 0) === 2 ? 2 : ((row['frame_interpolation'] as number | null) ?? 0) === 1 ? 1 : undefined),
     keyframes,
     linkedClipIds: (() => {
       const raw = row['linked_clip_id'] ?? row['linked_clip_ids'];
@@ -483,6 +484,7 @@ export function clipToRow(clip: Clip, timelineId: string): Record<string, unknow
     rotate_x: clip.rotateX ?? 0,
     stabilize: clip.stabilize ?? 0,
     rotate_y: clip.rotateY ?? 0,
+    frame_interpolation: clip.frameInterpolation ?? 0,
   };
 }
 

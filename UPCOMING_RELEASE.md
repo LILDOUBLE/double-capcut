@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 26, 2026 (9O 视频防抖)
+> **Last updated:** November 26, 2026 (9P 智能补帧)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -132,6 +132,13 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 ---
 
 ## New Features
+
+### 9P 智能补帧 **(in progress)**
+- 检查器·画面页新增「智能补帧（慢放导出时生效）」三档（关闭/标准/丝滑），对标剪映变速「优」/丝滑慢动作；仅视频片段显示
+- 导出插帧走 ffmpeg minterpolate：标准=`mi_mode=blend`（混合补帧，快）；丝滑=`mi_mode=mci + aobmc/bidir/vsbmc`（块运动估计真生成中间帧，导出明显变慢）
+- 仅慢放（speed<1）时生效——匀速/加速无补帧收益（与剪映一致）；插在变速 setpts/几何链之后直接补到时间线输出帧率
+- 单轨与多轨（含画中画）两条导出路径都支持；DB 新列 `clips.frame_interpolation`（INTEGER 0/1/2，ALTER 迁移）；预览不模拟（UI 标注导出时生效）
+- 验证：`frame-interp.test.ts` 7 用例；端到端走应用真实 planner 图渲染 0.5x 慢放素材，重复帧 48.7% → 0.8%、逐帧亮度差 2.79 → 3.63（真插帧）`E2E_MCI_OK`
 
 ### 9O 视频防抖 **(committed)**
 - 检查器·画面页新增「视频防抖」三档（关闭/推荐/最稳），对标剪映画面面板防抖开关；仅导出时生效（预览不模拟，UI 已标注）

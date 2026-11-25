@@ -29,7 +29,7 @@
 - ✅ 高光/阴影/褪色（9K：调色页滑杆，导出 curves master 点串按序单调化防交叉，ffmpeg 实测通过；预览 brightness/contrast 折算近似）
 - ✅ 裁剪 Crop（9C：四边滑杆 0-45%，预览 inset、导出 crop+scale 裁后放大）；✅ 3D 透视变换（9N：旋转X/Y ±45°，预览 CSS perspective(900px)、导出 ffmpeg perspective=sense=destination 同模型针孔投影真渲染，画面四角投到目的四边形）
 - ✅ 视频防抖（9O：vidstab 双遍导出真渲染，UI 关闭/推荐/最稳 三档，预览不模拟）
-- ❌ 智能补帧（光流）
+- ✅ 智能补帧（9P：导出 minterpolate 光流插帧，UI 标准/丝滑 两档，仅慢放时生效，预览不模拟）
 
 ## 音频
 - ✅ 音量(%)、淡入淡出、音调、变速常规/曲线(保音调)、人声分离开关、10 款音效、波形显示

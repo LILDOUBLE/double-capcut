@@ -1,4 +1,4 @@
-import "./main-zu-eTLe4.js";
+import "./main-BvNRNig-.js";
 import "electron";
 import "node:fs/promises";
 import "node:fs";
