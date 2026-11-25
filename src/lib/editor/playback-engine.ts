@@ -3,6 +3,12 @@ import type { Asset } from '@/types/project';
 import { clipEffectiveDuration, clipEndTime } from '@/types/timeline';
 import { interpolateProperty, fadeEnvelope } from './timeline-operations';
 import { isOverlapTransition, transitionFrameVisual, maskVisual } from './transition-render';
+import {
+  buildTransitionScene,
+  drawComposite,
+  parseClipPath,
+  parseTransformParts,
+} from './transition-compositor';
 import { clipAnimVisual } from './clip-animation';
 import { findSoundEffect } from './sound-effects';
 import { buildAudioFxChain, audioFxActive, clipAudioFx, type AudioFxChain } from './audio-fx';
@@ -62,6 +68,10 @@ export class PlaybackEngine {
   private videoContainer: HTMLDivElement | null = null;
   /** 闪黑/闪白转场的全屏遮罩层（惰性创建，挂在 videoContainer 上） */
   private flashOverlay: HTMLDivElement | null = null;
+  /** 9H 转场 canvas 合成层（惰性创建，挂在 videoContainer 上） */
+  private transitionCanvas: HTMLCanvasElement | null = null;
+  /** 图片素材 <img> 缓存（合成转场取当前帧用） */
+  private compositeImgCache = new Map<string, HTMLImageElement>();
   private pendingSeeks = new Map<HTMLVideoElement, number>();
 
   // Audio playback (HTML media elements with optional Web Audio gain routing for clip boost)
@@ -457,6 +467,11 @@ export class PlaybackEngine {
         el.remove();
       }
       this.videoPool.clear();
+      this.compositeImgCache.clear();
+      if (this.transitionCanvas) {
+        this.transitionCanvas.remove();
+        this.transitionCanvas = null;
+      }
     }
     this.videoContainer = container;
     if (container) {
@@ -709,6 +724,7 @@ export class PlaybackEngine {
         el.remove();
         this.videoPool.delete(clipId);
         this.playbackHealth.delete(clipId);
+        this.compositeImgCache.delete(clipId);
       }
     }
 
@@ -818,6 +834,8 @@ export class PlaybackEngine {
 
     // Sync each active clip
     let z = 1;
+    /** 9H 合成快照：clipId → 本帧最终 style（仅转场活跃帧构建） */
+    const transitionLayerStyles = new Map<string, { transform: string; opacity: number; clipPath: string; filter: string; maskImage: string }>();
     for (const entry of activeVisuals) {
       const el = this.videoPool.get(entry.clip.id);
       if (!el) continue;
@@ -943,6 +961,16 @@ export class PlaybackEngine {
       el.style.opacity = String(opacity);
       // 转场中的进入方（B 层）盖在普通轨序之上（闪光遮罩 9000 之下）
       el.style.zIndex = tv.isTopLayer ? '8000' : String(z++);
+      // 9H：为本帧可能进入 canvas 合成的层抓取最终 style 快照（几何语义与 DOM 一致）
+      if (activeOverlapTransitions.length > 0) {
+        transitionLayerStyles.set(entry.clip.id, {
+          transform: el.style.transform,
+          opacity,
+          clipPath: el.style.clipPath,
+          filter: el.style.filter,
+          maskImage: el.style.maskImage,
+        });
+      }
       if (!isVideoAsset) {
         el.pause();
         this.pendingSeeks.delete(el);
@@ -1054,10 +1082,20 @@ export class PlaybackEngine {
       }
     }
 
+    // 9H 转场 canvas 真合成：单一活跃重叠转场且 A/B 两层素材可用时，隐藏 DOM 两层，
+    // 由 canvas 按同一份数学逐像素绘制（消除 DOM 双层叠加的近似感）
+    const compositedIds = this.updateTransitionCompositing(activeOverlapTransitions, transitionLayerStyles);
+
     // Hide inactive clips; pre-seek clips that are about to start so they're frame-ready at the cut point
     const PRE_SEEK_WINDOW = 0.5; // seconds before clip start to pre-position the video element
     for (const [clipId, el] of this.videoPool) {
       if (activeClipIds.has(clipId)) continue;
+      if (compositedIds.has(clipId)) {
+        // 本帧合成隐藏：只压透明度，保留 style（合成结束后下一帧照常复用）
+        el.style.opacity = '0';
+        if (!el.paused) el.pause();
+        continue;
+      }
       el.style.opacity = '0';
       el.style.zIndex = '0';
       el.style.transform = '';
@@ -1224,6 +1262,110 @@ export class PlaybackEngine {
       overlay.style.display = 'none';
       overlay.style.opacity = '0';
     }
+  }
+
+  /**
+   * 9H：本帧若恰有一个活跃重叠转场且 A/B 素材可绘制，则隐藏两个 DOM 层，
+   * 把它们的当前帧画进 canvas 逐像素合成（同一份 transitionFrameVisual 数学）。
+   * 返回本帧被 canvas 接管（应隐藏 DOM）的 clipId 集合；空集合 = 回退 DOM。
+   */
+  private updateTransitionCompositing(
+    activeOverlap: Array<{ transition: Timeline['transitions'][number]; clipA: Clip; clipB: Clip; p: number }>,
+    styles: Map<string, { transform: string; opacity: number; clipPath: string; filter: string; maskImage: string }>,
+  ): Set<string> {
+    const empty = new Set<string>();
+    const hideAll = (): Set<string> => {
+      if (this.transitionCanvas) this.transitionCanvas.style.display = 'none';
+      return empty;
+    };
+    if (!this.videoContainer || activeOverlap.length !== 1) return hideAll();
+    const { transition, clipA, clipB, p } = activeOverlap[0];
+    const elA = this.videoPool.get(clipA.id);
+    const elB = this.videoPool.get(clipB.id);
+    const stA = styles.get(clipA.id);
+    const stB = styles.get(clipB.id);
+    if (!elA || !elB || !stA || !stB) return hideAll();
+    // CSS 混合模式与 canvas globalCompositeOperation 语义不一致：混合层回退 DOM
+    if (elA.style.mixBlendMode || elB.style.mixBlendMode) return hideAll();
+    // 渐变蒙版（maskImage）canvas 无法复刻 alpha 渐变：回退 DOM
+    if (stA.maskImage || stB.maskImage) return hideAll();
+    // 3D/透视变换 canvas 画不了：回退 DOM
+    if (parseTransformParts(stA.transform).unsupported || parseTransformParts(stB.transform).unsupported) return hideAll();
+    const srcA = this.getCompositeSource(clipA, elA);
+    const srcB = this.getCompositeSource(clipB, elB);
+    if (!srcA || !srcB) return hideAll();
+    const cw = this.videoContainer.clientWidth;
+    const ch = this.videoContainer.clientHeight;
+    if (cw < 2 || ch < 2) return hideAll();
+
+    let canvas = this.transitionCanvas;
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:8000;display:none;';
+      this.videoContainer.appendChild(canvas);
+      this.transitionCanvas = canvas;
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pxW = Math.round(cw * dpr);
+    const pxH = Math.round(ch * dpr);
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+    }
+
+    const scene = buildTransitionScene(transitionFrameVisual(transition.type, p), {
+      clipAId: clipA.id,
+      clipBId: clipB.id,
+      aMediaW: srcA.width,
+      aMediaH: srcA.height,
+      bMediaW: srcB.width,
+      bMediaH: srcB.height,
+      canvasW: cw,
+      canvasH: ch,
+      aTransform: stA.transform,
+      bTransform: stB.transform,
+      aOpacity: stA.opacity,
+      bOpacity: stB.opacity,
+      // 元素上的最终 clipPath（已并入用户裁剪/蒙版）优先；解析失败(如遮罩)则整层回退 DOM
+      aClipPath: stA.clipPath || undefined,
+      bClipPath: stB.clipPath || undefined,
+      aFilter: stA.filter,
+      bFilter: stB.filter,
+    });
+    scene.dpr = dpr;
+    // 闪黑/闪白由 z-9000 的 DOM 遮罩统一负责，canvas 场景不再二次绘制
+    scene.flash = null;
+    if ((stA.clipPath && !parseClipPath(stA.clipPath)) || (stB.clipPath && !parseClipPath(stB.clipPath))) return hideAll();
+
+    const ok = drawComposite(canvas, scene, { [clipA.id]: srcA.image, [clipB.id]: srcB.image });
+    if (!ok) return hideAll();
+    canvas.style.display = '';
+    elA.style.opacity = '0';
+    elB.style.opacity = '0';
+    return new Set<string>([clipA.id, clipB.id]);
+  }
+
+  /** 9H：某 clip 本帧可绘制的源（视频帧 / 图片素材 <img>）；不可用返回 null（回退 DOM） */
+  private getCompositeSource(
+    clip: Clip,
+    el: HTMLVideoElement,
+  ): { image: CanvasImageSource; width: number; height: number } | null {
+    if (el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0 && !el.seeking) {
+      return { image: el, width: el.videoWidth, height: el.videoHeight };
+    }
+    const asset = this.assetMap.get(clip.assetId);
+    if (asset?.type !== 'image') return null;
+    const url = this.resolvePlaybackUrl(asset);
+    if (!url) return null;
+    let img = this.compositeImgCache.get(clip.id);
+    if (!img || img.dataset.src !== url) {
+      img = new Image();
+      img.dataset.src = url;
+      img.src = url;
+      this.compositeImgCache.set(clip.id, img);
+    }
+    if (!img.complete || !img.naturalWidth) return null;
+    return { image: img, width: img.naturalWidth, height: img.naturalHeight };
   }
 
   private pauseAllVideo(): void {

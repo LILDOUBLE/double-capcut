@@ -1,11 +1,18 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 25, 2026 (多轨导出合成)
+> **Last updated:** November 25, 2026 (9H 预览转场 canvas 真合成)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
 ---
+
+## 预览转场 canvas 逐帧真合成（9H） **(committed)**
+- 骑缝转场预览从「DOM 双层透明度近似」升级为 canvas 逐帧真合成：`transition-compositor.ts` 在转场窗口内隐藏 A/B 两个 DOM 层，把它们的当前帧（video 实时帧 / img / 冻结 canvas）drawImage 到盖在画面区的 canvas
+- 复刻 `transitionFrameVisual()` 全部视觉数学：opacity / CSS filter（ctx.filter，Chromium 语义一致）/ transform（translate 像素 + scale + 旋转 origin）/ clip-path（inset、circle 半径按 CSS `circle(r% at 50% 50%)` 参考盒语义精确换算）
+- contain 适配留边透明（主轨透出）；object-fit/posX/posY/scale/旋转与预览 DOM 语义对齐
+- 保守回退：同帧多个活跃转场、混合模式层、渐变蒙版（maskImage）、素材不可用 → 自动回退原 DOM 近似；闪光仍由 DOM 遮罩层负责，无双绘
+- 测试：`transition-compositor.test.ts` 34 用例（解析器/几何/31 款全类型扫描）+ Electron 渲染进程真 canvas 像素回读 5 项全过（wipe 左右分界、dissolve alpha 混合值、slide 位移、flash 压暗、竖素材 contain 居中）；全量 1886 用例绿
 
 ## 色轮 + LUT 导入 **(committed)**
 - 调色页新增 Lift/Gamma/Gain 三个 2D 色轮（拖动调 RGB 偏移、双击归零），JSON 存 `clips.color_wheels`

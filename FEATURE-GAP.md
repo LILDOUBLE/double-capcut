@@ -13,7 +13,8 @@
 - ✅ 剪映真模型：属性化零移动、总时长不变、上限=较短片段一半、骑缝预览窗+冻结帧、31 款代表转场+分类筛选
 - ❌ 剪映全量 1100+ 款效果库（31 款是代表骨架）
 - ✅ 导出转场真渲染（9F：xfade-plan.ts 31 款→ffmpeg xfade 映射；交界检测/链组/冻结补长 tpad/offset 递推时长守恒；连续多转场链式 xfade；组音频预拼 concat；实测 6.000s 守恒+混合帧/擦除帧视觉验证。fadeToBlack/fadeFromBlack 单边淡变仍走片段自身 fade）
-- 🟡 预览是 CSS 近似（透明度/clip-path/filter），非剪映的 shader 逐像素 → 观感差距主因已从导出转移到预览
+- ✅ 预览转场 canvas 逐帧真合成（9H：transition-compositor.ts，骑缝转场窗口内隐藏 DOM 双层，canvas drawImage A/B 当前帧 + opacity/filter/transform/clip-path 复刻 transitionFrameVisual 数学；圆形半径按 CSS circle() 语义；contain 留边透明；混合模式/渐变蒙版回退 DOM；多转场同帧回退 DOM。2D canvas 合成，非严格 GPU shader）
+- 🟡 其余画面特效（调色/蒙版/动画）预览仍为 CSS 近似
 
 ## 关键帧 / 动画
 - ✅ 关键帧：不透明度、音量、位置X/Y、缩放、旋转 + 菱形按钮 + 列表 + 删除
@@ -70,9 +71,11 @@
 
 ---
 **下一批建议（收益/成本比排序）**：
-1. 高频转场 shader 化（叠化/闪黑/擦除/推拉/放大 5 款真渲染）——直击"特效差距大"
+1. ~~高频转场 shader 化~~ ✅(9H canvas 真合成；GPU/WebGL 升级可继续)
 2. ~~关键帧缓动曲线~~ ✅(9A)
-3. ~~自动闪避 Ducking~~ ✅预览(9A)；导出混音待补
-4. ~~声像 Panning~~ ✅(9A)；音量线拖包络待做
+3. ~~自动闪避 Ducking~~ ✅(9A)
+4. ~~声像 Panning~~ ✅(9A)；~~音量线拖包络~~ ✅
 5. ~~裁剪 Crop~~（9C 已完成）
-6. 文字轨（卡拉OK已完成 9D；富样式文字片段待做）
+6. ~~文字轨~~ ✅(9G 富样式文字片段)；导出文字轨 ASS 待核
+7. 预览特效整体 GPU shader 化 / WebGL（9H 已转场先行）
+8. 剪映全量转场库（1100+）、3D 透视、防抖、补帧
