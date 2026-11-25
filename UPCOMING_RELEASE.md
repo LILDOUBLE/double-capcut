@@ -42,13 +42,21 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - **导出烧录**：ASS `\k<厘秒>` 逐字标签 + 配色（未读白、已读黄，与预览一致），ffmpeg 抽帧 1.2s/3.8s 视觉验证逐字点亮正确
 - 测试：`tests/lib/editor/karaoke-subtitles.test.ts` 7 用例（导入offset、开关、进度、空格、回退、拆分分配、SRT兼容）；定向 183 全绿；tsc 干净
 
-## 第九批 9E：调色曲线 / 磁性轨道 / 智能踩点 **(in progress)**
+## 第九批 9E：调色曲线 / 磁性轨道 / 智能踩点 **(committed)**
 - 一键调色预设：检查器调色页 8 款滤镜按钮（胶片/复古/冷色/暖色/黑白/鲜艳/奶油/暗角），替换式开关，曲线数据随片段入库（color_preset/curves 两列迁移）
 - RGB 曲线：内嵌 SVG 曲线编辑器（单击加点、拖动调形、双击删点，最多 4 点）；导出走 ffmpeg curves= 真渲染（master/r/g/b，实测通过），预览为亮度/对比度近似
 - 顺带修复 9C 遗留 bug：clip upsert 的 ON CONFLICT 漏 crop/blur/sharpen 等列，更新后裁剪参数不落库
 - 磁性轨道：时间轴工具栏磁铁开关（持久化）；开启后普通删除与拖拽落定自动闭合空隙（compactTracks/closeTrackGapAfter，联动片段跟移）
 - 智能踩点：选中音频右键「智能踩点」，从波形峰值包络检测节拍（onset flux+自相关估间隔），按 trim/speed 映射生成橙色「节拍」标记，重复点击增量去重
 - 测试：新增 color-beat.test.ts 9 用例，修 beat-detect 重采样索引 bug；定向 12 files / 192 tests 全绿
+
+## 第九批 9F：转场导出真渲染 (xfade) **(in progress)**
+- 导出不再"顺序拼接近似"：相邻片段交界转场改走 ffmpeg **xfade** 真渲染（xfade-plan.ts：31 款类型 → xfade 名称映射，方向语义对照预览逐条核对）
+- 骑缝冻结补长：A 尾/B 头各克隆 d/2 帧（tpad clone，冻结在调色之后），xfade offset 递推保证**组输出时长 = 片段时长之和（守恒）**；连续多转场自动并链（链式 xfade），组音频预拼 concat 硬切（与剪映"画面转场不动音频"一致）
+- 顺带修正 concat 输入顺序 bug：旧实现 [v0][v1]…[a0][a1]… 与 concat 要求的 [v][a] 交替不符，2 片段以上多轨导出会类型错位
+- 实测：3 段红/绿/蓝测试片 + dissolve(1s) + 左擦(2s) 双转场链导出 6.000s 时长守恒；t=2.0s 抽出红绿 dissolve 混合帧、t=4.0s 抽出左绿右蓝硬边擦除帧（视觉验证）
+- 兼容：有时间间隙/旧涟漪重叠存档、无映射类型（fadeToBlack 等单边淡变）自动回退拼接；预览侧仍为 CSS 近似（shader 化列后续）
+- 测试：新增 xfade-plan.test.ts 10 用例；定向 13 files / 202 tests 全绿；tsc 干净
 
 ## Highlights
 

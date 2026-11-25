@@ -11,6 +11,7 @@ import {
 } from '@/lib/editor/sound-effects';
 import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
 import { curvesToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
+import { planXfadeEdges, buildXfadeGraph } from '@/lib/editor/xfade-plan';
 
 interface ExportSubtitleCue {
   start: number;
@@ -27,6 +28,7 @@ interface ExportParams {
   outputPath?: string;
   // Timeline data for rendering
   clips: Array<{
+    id?: string;
     inputPath: string;
     startTime: number;
     duration: number;
@@ -63,6 +65,8 @@ interface ExportParams {
   }>;
   totalDuration: number;
   subtitles?: ExportSubtitleCue[];
+  /** 时间轴转场（画面 xfade 真渲染用） */
+  transitions?: Array<{ type: string; duration: number; clipAId: string; clipBId?: string }>;
 }
 
 interface ExportJob {
@@ -126,6 +130,30 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
     exportJobs.set(jobId, { ...job, status: 'failed', error: 'No video clips to export' });
     return;
   }
+
+  // 9F：交界转场 → ffmpeg xfade 真渲染。冻结补长 + 链式 xfade，组输出时长守恒
+  // （= 两/多片段时长之和），音频保持 concat 硬切，与剪映"画面转场不动音频"一致。
+  // 诊断：EXPORT_XFADE_FILE 指定片段 JSON（{clips:[{id,inputPath,startTime,duration,trimStart,speed,volume,type}],transitions:[...]}）时走纯 xfade 快速路径，供自动化验证
+  const xfadeDiagFile = process.env.EXPORT_XFADE_FILE;
+  if (xfadeDiagFile) {
+    const diag = JSON.parse(fs.readFileSync(xfadeDiagFile, 'utf8'));
+    params.clips.forEach((c, i) => {
+      if (c.inputPath === '__diag__') {
+        const src = diag.clips[i];
+        c.inputPath = src.inputPath; c.id = src.id; c.startTime = src.startTime;
+        c.duration = src.duration; c.trimStart = src.trimStart; c.speed = src.speed;
+        c.volume = src.volume; c.type = src.type;
+      }
+    });
+    params.transitions = diag.transitions;
+  }
+  const xfadeGraph = (() => {
+    const infos = videoClips.map((c, i) => ({
+      id: c.id ?? `__v${i}`, startTime: c.startTime, duration: c.duration,
+    }));
+    const edges = planXfadeEdges(infos, params.transitions ?? []);
+    return buildXfadeGraph(videoClips.map((c) => c.duration), edges);
+  })();
 
   // Build ffmpeg args for sequential concat
   const args: string[] = [];
@@ -287,8 +315,21 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
     videoFilters.push(`fps=${fps}`);
 
     // 淡入淡出（在 setpts/fps 之后按输出时间轴计算）
-    if (fadeIn > 0) videoFilters.push(`fade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
-    if (fadeOut > 0) videoFilters.push(`fade=t=out:st=${Math.max(0, segDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`);
+    // 9F 冻结补长 + 淡入淡出顺序：tpad 先补克隆帧，fade 再按补长后的时间轴定位
+    // （冻结的是已调色首/尾帧，与预览冻结一致；头补 hp 会推后淡入起点 st=hp，
+    // 淡出结束点保持在原片段末尾 hp+segDur 处，尾补部分为该帧克隆）。
+    {
+      const hp = xfadeGraph.headPad[i] > 0.005 ? xfadeGraph.headPad[i] : 0;
+      const tp = xfadeGraph.tailPad[i] > 0.005 ? xfadeGraph.tailPad[i] : 0;
+      if (hp > 0 || tp > 0) {
+        const parts: string[] = [];
+        if (hp > 0) parts.push(`start_mode=clone:start_duration=${hp.toFixed(4)}`);
+        if (tp > 0) parts.push(`stop_mode=clone:stop_duration=${tp.toFixed(4)}`);
+        videoFilters.push(`tpad=${parts.join(':')}`);
+      }
+      if (fadeIn > 0) videoFilters.push(`fade=t=in:st=${hp.toFixed(4)}:d=${fadeIn.toFixed(3)}`);
+      if (fadeOut > 0) videoFilters.push(`fade=t=out:st=${Math.max(0, hp + segDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`);
+    }
 
     filterParts.push(`[${i}:v]${videoFilters.join(',')}[v${i}]`);
 
@@ -346,11 +387,43 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
     }
   }
 
-  // Concat
-  const vInputs = videoClips.map((_, i) => `[v${i}]`).join('');
-  const aInputs = videoClips.map((_, i) => `[a${i}]`).join('');
+  // Concat（concat 输入必须按段交替 [v][a][v][a]…，此前 [v..][a..] 顺序 n≥2 会类型错位）
+  // 9F：xfade 组把组内片段折叠为 [xgN] 标签（时长守恒），组音频先预拼 [agN]
+  const groupLabelOfClip = new Map<number, number>();
+  xfadeGraph.groups.forEach((g, gi) => g.indices.forEach((idx) => groupLabelOfClip.set(idx, gi)));
+  const concatInputs: string[] = [];
+  {
+    const emittedGroup = new Set<number>();
+    for (let i = 0; i < videoClips.length; i++) {
+      const gi = groupLabelOfClip.get(i);
+      if (gi === undefined) {
+        concatInputs.push(`[v${i}]`, `[a${i}]`);
+      } else if (!emittedGroup.has(gi)) {
+        emittedGroup.add(gi);
+        const g = xfadeGraph.groups[gi];
+        const aLabels = g.indices.map((idx) => `[a${idx}]`).join('');
+        concatInputs.push(`[xg${gi}]`, `[ag${gi}]`);
+        filterParts.push(`${aLabels}concat=n=${g.indices.length}:v=0:a=1[ag${gi}]`);
+      }
+    }
+  }
+  // 组内链式 xfade（冻结补长已在各片段自身滤镜链头尾）
+  xfadeGraph.groups.forEach((g, gi) => {
+    for (let k = 0; k < g.chain.length; k++) {
+      const out = k === g.chain.length - 1 ? `[xg${gi}]` : `[xg${gi}x${k}]`;
+      const left = k === 0 ? `[v${g.indices[k]}]` : `[xg${gi}x${k - 1}]`;
+      const right = `[v${g.indices[k + 1]}]`;
+      const c = g.chain[k];
+      filterParts.push(
+        `${left}${right}xfade=transition=${c.transition}:duration=${c.duration.toFixed(3)}:offset=${c.offset.toFixed(3)}${out}`,
+      );
+    }
+  });
+  const segmentCount = groupLabelOfClip.size > 0
+    ? videoClips.length - xfadeGraph.groups.reduce((n, g) => n + g.indices.length - 1, 0)
+    : videoClips.length;
   filterParts.push(
-    `${vInputs}${aInputs}concat=n=${videoClips.length}:v=1:a=1[outv][outa]`,
+    `${concatInputs.join('')}concat=n=${segmentCount}:v=1:a=1[outv][outa]`,
   );
 
   // 音效混入：adelay 定位到片段起点（该片段起点=前面片段时长累计），amix 回主音轨

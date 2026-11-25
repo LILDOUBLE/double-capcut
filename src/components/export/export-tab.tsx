@@ -20,6 +20,7 @@ export function ExportTab() {
       const duration = clipEffectiveDuration(clip);
       if (!asset || !inputPath || duration <= 0) return [];
       return [{
+        id: clip.id,
         inputPath,
         startTime: clip.startTime,
         duration,
@@ -74,6 +75,7 @@ export function ExportTab() {
         clips: exportClips,
         totalDuration,
         subtitles: (activeTimeline.subtitles ?? []).map((c) => ({ start: c.startTime, end: c.endTime, text: c.text, words: c.words, karaoke: c.karaoke })),
+        transitions: (activeTimeline.transitions ?? []).map((tr) => ({ type: tr.type, duration: tr.duration, clipAId: tr.clipAId, clipBId: tr.clipBId })),
       });
       dispatch({ type: 'ADD_EXPORT', exportJob: job });
     } catch (error) {

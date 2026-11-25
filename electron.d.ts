@@ -184,6 +184,7 @@ export interface ElectronAPI {
       fps?: number;
       outputPath?: string;
       clips: Array<{
+        id?: string;
         inputPath: string;
         startTime: number;
         duration: number;
@@ -215,7 +216,8 @@ export interface ElectronAPI {
         pitch?: number;
       }>;
       totalDuration: number;
-      subtitles?: Array<{ start: number; end: number; text: string }>;
+      subtitles?: Array<{ start: number; end: number; text: string; words?: Array<{ word: string; start: number; end: number }>; karaoke?: boolean }>;
+      transitions?: Array<{ type: string; duration: number; clipAId: string; clipBId?: string }>;
     }) => Promise<ExportJob>;
     poll: (id: string) => Promise<ExportJob>;
     cancel: (id: string) => Promise<{ ok: boolean }>;
