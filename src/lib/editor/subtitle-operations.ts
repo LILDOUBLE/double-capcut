@@ -3,7 +3,7 @@
 // line, generated from whisper transcription segments.
 // ---------------------------------------------------------------------------
 
-import type { SubtitleCue, Timeline } from '../../types/timeline';
+import type { SubtitleCue, SubtitleStyle, Timeline } from '../../types/timeline';
 
 export interface TranscriptionSegment {
   start: number;
@@ -182,6 +182,19 @@ export function subtitlesToSrt(timeline: Timeline): string {
 export function setSubtitleKaraoke(timeline: Timeline, cueId: string, karaoke: boolean): Timeline {
   const subs = (timeline.subtitles ?? []).map((c) => (c.id === cueId ? { ...c, karaoke } : c));
   return { ...timeline, subtitles: subs };
+}
+
+/** 9G：更新单条文字样式（patch 合并；字段 undefined 不覆盖） */
+export function updateSubtitleStyle(timeline: Timeline, cueId: string, patch: SubtitleStyle): Timeline {
+  const subs = (timeline.subtitles ?? []).map((c) => (c.id === cueId ? { ...c, style: { ...c.style, ...patch } } : c));
+  return { ...timeline, subtitles: subs };
+}
+
+/** 9G：手动添加文字片段（剪映"新建文本"）；返回新 cue id */
+export function addManualSubtitle(timeline: Timeline, text: string, startTime: number, duration = 3): { timeline: Timeline; cueId: string } {
+  const id = `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const cue: SubtitleCue = { id, text, startTime: Math.max(0, startTime), endTime: Math.max(0, startTime) + duration };
+  return { timeline: { ...timeline, subtitles: [...(timeline.subtitles ?? []), cue] }, cueId: id };
 }
 
 /** 播放头时刻某条字幕中已读到的词数（卡拉OK逐字高亮） */

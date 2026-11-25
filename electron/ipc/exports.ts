@@ -12,6 +12,8 @@ import {
 import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
 import { curvesToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
 import { planXfadeEdges, buildXfadeGraph } from '@/lib/editor/xfade-plan';
+import { buildAssDocument } from '@/lib/editor/subtitle-style';
+import type { SubtitleStyle } from '@/types/timeline';
 
 interface ExportSubtitleCue {
   start: number;
@@ -20,6 +22,8 @@ interface ExportSubtitleCue {
   /** 卡拉OK：词级时间（绝对时间线秒）；导出转 ASS \k 逐字点亮 */
   words?: Array<{ word: string; start: number; end: number }>;
   karaoke?: boolean;
+  /** 9G: 单条文字样式（预览/导出 ASS 同源） */
+  style?: SubtitleStyle;
 }
 
 interface ExportParams {
@@ -456,51 +460,7 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
   let videoMapLabel = '[outv]';
   const subs = (params.subtitles ?? []).filter((s) => s.text && s.text.trim() && s.end > s.start);
   if (subs.length > 0) {
-    const fmtAssTime = (t: number): string => {
-      const cs = Math.round((t % 1) * 100);
-      const s = Math.floor(t) % 60;
-      const m = Math.floor(t / 60) % 60;
-      const h = Math.floor(t / 3600);
-      const pad = (n: number, w = 2) => String(n).padStart(w, '0');
-      return `${h}:${pad(m)}:${pad(s)}.${pad(cs)}`;
-    };
-    const esc = (s: string): string =>
-      s.replace(/\{/g, '(').replace(/\}/g, ')').replace(/[\r\n]+/g, ' ');
-    const ass = [
-      '[Script Info]',
-      'ScriptType: v4.00+',
-      'PlayResX: 1920',
-      'PlayResY: 1080',
-      'WrapStyle: 2',
-      '',
-      '[V4+ Styles]',
-      'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-      'Style: Default,Microsoft YaHei,58,&H0000D7FF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,60,60,60,134',
-      '',
-      '[Events]',
-      'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-      ...subs
-        .sort((a, b) => a.start - b.start)
-        .map((c) => {
-          const ws = c.karaoke ? (c.words ?? []).filter((w) => w.end > w.start) : [];
-          let body: string;
-          if (ws.length > 0) {
-            // \k<centiseconds> 让每个词按自身时间点亮（SecondaryColour=已读色）
-            let prevEnd = c.start;
-            body = ws
-              .map((w) => {
-                const cs = Math.max(1, Math.round((w.end - Math.max(prevEnd, w.start)) * 100));
-                prevEnd = Math.max(prevEnd, w.end);
-                return `{\\k${cs}}${esc(w.word)}`;
-              })
-              .join('');
-          } else {
-            body = esc(c.text.trim());
-          }
-          return `Dialogue: 0,${fmtAssTime(c.start)},${fmtAssTime(c.end)},Default,,0,0,0,,${body}`;
-        }),
-      '',
-    ].join('\n');
+    const ass = buildAssDocument(subs.map((c) => ({ start: c.start, end: c.end, text: c.text, karaoke: c.karaoke, words: c.words, style: c.style })));
     const assName = `.cinegen-subs-${jobId}.ass`;
     fs.writeFileSync(path.join(path.dirname(outputPath), assName), '\ufeff' + ass, 'utf-8');
     filterParts.push(`[outv]subtitles='${assName}'[subv]`);

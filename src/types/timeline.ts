@@ -178,6 +178,46 @@ export interface TimelineMarker {
 }
 
 /** 剪映式字幕：一条字幕 = 一句带起止时间的文本 */
+/** 9G 文字轨：单条字幕/文字片段的样式（预览 CSS 与导出 ASS 同源）。 */
+export interface SubtitleStyle {
+  /** 字体族 id（SUBTITLE_FONTS） */
+  fontId?: string;
+  /** 字号（1080p 画布像素） */
+  fontSizePx?: number;
+  /** 颜色 #RRGGBB */
+  colorHex?: string;
+  /** 描边宽（px） */
+  outlinePx?: number;
+  /** 描边色 #RRGGBB */
+  outlineHex?: string;
+  /** 阴影偏移（px） */
+  shadowPx?: number;
+  /** 底盒样式：none 描边字 / box 半透明底盒 */
+  bgStyle?: 'none' | 'box';
+  /** 底盒色 #RRGGBB */
+  bgColorHex?: string;
+  bold?: boolean;
+  italic?: boolean;
+  /** 字距（px） */
+  letterSpacingPx?: number;
+  /** 整条透明度 0-1 */
+  opacity?: number;
+  /** 水平对齐 */
+  hAlign?: 'left' | 'center' | 'right';
+  /** 垂直位置 */
+  vPos?: 'top' | 'middle' | 'bottom';
+  /** 底部/顶部边距（px） */
+  marginV?: number;
+  /** 水平偏移（px，配合左/右对齐微调） */
+  posOffsetX?: number;
+  /** 卡拉OK已读色 #RRGGBB */
+  karaokeColorHex?: string;
+  /** 淡入（秒） */
+  fadeInSec?: number;
+  /** 淡出（秒） */
+  fadeOutSec?: number;
+}
+
 export interface SubtitleCue {
   id: string;
   text: string;
@@ -189,6 +229,8 @@ export interface SubtitleCue {
   words?: Array<{ word: string; start: number; end: number }>;
   /** 卡拉OK模式：播放时逐字点亮 */
   karaoke?: boolean;
+  /** 9G：单条文字样式（不填=默认样式） */
+  style?: SubtitleStyle;
 }
 
 export interface Timeline {

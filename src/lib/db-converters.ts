@@ -279,6 +279,13 @@ export function timelineFromRows(
           endTime: num(s['endTime']),
           clipId: typeof s['clipId'] === 'string' ? (s['clipId'] as string) : undefined,
           trackId: typeof s['trackId'] === 'string' ? (s['trackId'] as string) : undefined,
+          words: Array.isArray(s['words'])
+            ? (s['words'] as Array<Record<string, unknown>>)
+                .filter((w) => w && typeof w['word'] === 'string' && typeof w['start'] === 'number' && typeof w['end'] === 'number')
+                .map((w) => ({ word: w['word'] as string, start: w['start'] as number, end: w['end'] as number }))
+            : undefined,
+          karaoke: typeof s['karaoke'] === 'boolean' ? (s['karaoke'] as boolean) : undefined,
+          style: s['style'] && typeof s['style'] === 'object' ? (s['style'] as import('@/types/timeline').SubtitleStyle) : undefined,
         }));
     }
   } catch { /* ignore malformed subtitles */ }

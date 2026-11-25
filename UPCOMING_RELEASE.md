@@ -50,13 +50,20 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - 智能踩点：选中音频右键「智能踩点」，从波形峰值包络检测节拍（onset flux+自相关估间隔），按 trim/speed 映射生成橙色「节拍」标记，重复点击增量去重
 - 测试：新增 color-beat.test.ts 9 用例，修 beat-detect 重采样索引 bug；定向 12 files / 192 tests 全绿
 
-## 第九批 9F：转场导出真渲染 (xfade) **(in progress)**
+## 第九批 9F：转场导出真渲染 (xfade) **(committed)**
 - 导出不再"顺序拼接近似"：相邻片段交界转场改走 ffmpeg **xfade** 真渲染（xfade-plan.ts：31 款类型 → xfade 名称映射，方向语义对照预览逐条核对）
 - 骑缝冻结补长：A 尾/B 头各克隆 d/2 帧（tpad clone，冻结在调色之后），xfade offset 递推保证**组输出时长 = 片段时长之和（守恒）**；连续多转场自动并链（链式 xfade），组音频预拼 concat 硬切（与剪映"画面转场不动音频"一致）
 - 顺带修正 concat 输入顺序 bug：旧实现 [v0][v1]…[a0][a1]… 与 concat 要求的 [v][a] 交替不符，2 片段以上多轨导出会类型错位
 - 实测：3 段红/绿/蓝测试片 + dissolve(1s) + 左擦(2s) 双转场链导出 6.000s 时长守恒；t=2.0s 抽出红绿 dissolve 混合帧、t=4.0s 抽出左绿右蓝硬边擦除帧（视觉验证）
 - 兼容：有时间间隙/旧涟漪重叠存档、无映射类型（fadeToBlack 等单边淡变）自动回退拼接；预览侧仍为 CSS 近似（shader 化列后续）
 - 测试：新增 xfade-plan.test.ts 10 用例；定向 13 files / 202 tests 全绿；tsc 干净
+
+## 第九批 9G：文字轨（独立文字样式） **(in progress)**
+- 字幕栏新增「文本」按钮：播放头处一键新建文字片段（剪映「新建文本」），双击改字、拖动/拉边调时间
+- 选中文字浮出样式工具条：字体 5 款、字号、6 预设色+取色器、描边宽/色、加粗/斜体、字距、左中右对齐、顶/中/底位置、半透明底盒、淡入/淡出秒数、卡拉OK唱词色、删除
+- 预览与导出同源：预览按容器高度等比缩放（cqh）实时所见即所得；导出 ASS 每条样式独立成行（对齐 9 宫格/BorderStyle 底盒/\fad 淡变/\1c\2c 唱词色），真 ffmpeg 抽帧验证三种样式位置/颜色/描边/底盒全对
+- 修 bug：数据库读回字幕丢 words/karaoke——重新打开项目后卡拉OK逐字高亮全部失效
+- 测试：新增 subtitle-style.test.ts 13 用例；定向 14 files / 215 tests 全绿；tsc 干净
 
 ## Highlights
 

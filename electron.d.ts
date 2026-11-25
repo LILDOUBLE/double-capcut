@@ -1,5 +1,6 @@
 import type { ProjectSnapshot } from './src/types/project';
 import type { ExportJob } from './src/types/export';
+import type { SubtitleStyle } from './src/types/timeline';
 import type { TranscriptSegment } from './src/types/workflow';
 import type { ElementsLibrary } from './src/types/elements';
 import type {
@@ -216,7 +217,7 @@ export interface ElectronAPI {
         pitch?: number;
       }>;
       totalDuration: number;
-      subtitles?: Array<{ start: number; end: number; text: string; words?: Array<{ word: string; start: number; end: number }>; karaoke?: boolean }>;
+      subtitles?: Array<{ start: number; end: number; text: string; words?: Array<{ word: string; start: number; end: number }>; karaoke?: boolean; style?: SubtitleStyle }>;
       transitions?: Array<{ type: string; duration: number; clipAId: string; clipBId?: string }>;
     }) => Promise<ExportJob>;
     poll: (id: string) => Promise<ExportJob>;

@@ -6,6 +6,7 @@ import { formatTimecode } from './time-ruler';
 import { toFileUrl } from '@/lib/utils/file-url';
 import type { PlaybackProxyMode } from '@/lib/editor/playback-engine';
 import { karaokeSegments } from '@/lib/editor/subtitle-operations';
+import { subtitlePosToCss, subtitleStyleToCss, karaokeActiveColorCss } from '@/lib/editor/subtitle-style';
 
 interface TimelineViewerProps {
   timeline?: Timeline;
@@ -185,16 +186,23 @@ export function TimelineViewer({
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
         />
         {(() => {
-          // 剪映式字幕预览：播放头时刻的字幕叠加在画面底部
+          // 剪映式字幕预览：播放头时刻的字幕叠加（9G：每条可带独立样式/位置）
           const cues = (timeline?.subtitles ?? []).filter((c) => c.startTime <= currentTime && c.endTime > currentTime);
           if (cues.length === 0) return null;
           return (
-            <div className="timeline-viewer__subtitle-overlay">
+            <div className="timeline-viewer__subtitle-overlay" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', containerType: 'size' }}>
               {cues.map((c) => (
-                <span key={c.id} className="timeline-viewer__subtitle-line">
+                <span
+                  key={c.id}
+                  className="timeline-viewer__subtitle-line"
+                  style={{ display: 'block', ...subtitlePosToCss(c.style), ...subtitleStyleToCss(c.style) }}
+                >
                   {c.karaoke
                     ? karaokeSegments(c, currentTime).map((seg, i) => (
-                        <span key={i} className={seg.active ? 'timeline-viewer__subtitle-word--active' : undefined}>{seg.text}</span>
+                        <span
+                          key={i}
+                          style={seg.active ? { color: karaokeActiveColorCss(c.style), WebkitTextStroke: undefined, textShadow: 'none' } : undefined}
+                        >{seg.text}</span>
                       ))
                     : c.text}
                 </span>

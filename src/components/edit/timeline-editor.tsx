@@ -39,7 +39,8 @@ import {
   closeTrackGapAfter,
   compactTracks,
 } from '@/lib/editor/timeline-operations';
-import { importTranscriptionSubtitles, moveSubtitle, deleteSubtitle, updateSubtitleText, subtitlesToSrt, setSubtitleKaraoke } from '@/lib/editor/subtitle-operations';
+import { importTranscriptionSubtitles, moveSubtitle, deleteSubtitle, updateSubtitleText, subtitlesToSrt, setSubtitleKaraoke, updateSubtitleStyle, addManualSubtitle } from '@/lib/editor/subtitle-operations';
+import { SubtitleStyleBar } from './subtitle-style-bar';
 import { SyncAudioDialog } from './sync-audio-dialog';
 import { extractWaveformPeaks } from '@/lib/editor/waveform';
 import { generateId } from '@/lib/utils/ids';
@@ -4028,6 +4029,20 @@ export function TimelineEditor({
                 <button
                   type="button"
                   className="timeline-editor__subtitle-btn"
+                  title="新建文本：在播放头处添加一条可独立排版的文字（剪映「新建文本」）"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const { timeline: tl2, cueId } = addManualSubtitle(timelineRef.current, '双击编辑文字', currentTime);
+                    setTimeline(tl2);
+                    setSelectedSubId(cueId);
+                    setEditingSubId(cueId);
+                  }}
+                >
+                  文本
+                </button>
+                <button
+                  type="button"
+                  className="timeline-editor__subtitle-btn"
                   title="复制全部字幕（SRT 格式）"
                   onClick={(e) => { e.stopPropagation(); void handleSubCopySrt(); }}
                 >
@@ -4124,6 +4139,17 @@ export function TimelineEditor({
         </div>
       </div>
       {subNotice && <div className="timeline-editor__sub-notice">{subNotice}</div>}
+      {(() => {
+        const cue = (timeline.subtitles ?? []).find((c) => c.id === selectedSubId);
+        if (!cue) return null;
+        return (
+          <SubtitleStyleBar
+            cue={cue}
+            onPatch={(p) => setTimeline(updateSubtitleStyle(timelineRef.current, cue.id, p))}
+            onDelete={() => { setTimeline(deleteSubtitle(timelineRef.current, cue.id)); setSelectedSubId(null); }}
+          />
+        );
+      })()}
 
       {musicPopup && (
         <MusicGenerationPopup
