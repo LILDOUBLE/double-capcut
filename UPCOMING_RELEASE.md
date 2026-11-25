@@ -133,7 +133,7 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
-### 9O 视频防抖 **(in progress)**
+### 9O 视频防抖 **(committed)**
 - 检查器·画面页新增「视频防抖」三档（关闭/推荐/最稳），对标剪映画面面板防抖开关；仅导出时生效（预览不模拟，UI 已标注）
 - 导出走 ffmpeg vidstab 双遍：主跑前每片段先跑 `vidstabdetect` 写 .trf（-f null 丢弃），主跑滤镜链 `setpts` 后插 `vidstabtransform=optzoom=1`（自动裁边防黑角）
 - 单轨 concat 与多轨合成两条导出路径都支持（主轨+画中画叠加轨均可防抖）；detect 失败自动降级为不防抖，导出不失败
