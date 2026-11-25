@@ -6,7 +6,7 @@ import { formatTimecode } from './time-ruler';
 import { toFileUrl } from '@/lib/utils/file-url';
 import type { PlaybackProxyMode } from '@/lib/editor/playback-engine';
 import { karaokeSegments } from '@/lib/editor/subtitle-operations';
-import { subtitlePosToCss, subtitleStyleToCss, karaokeActiveColorCss } from '@/lib/editor/subtitle-style';
+import { subtitlePosToCss, subtitleStyleToCss, subtitleGradientCss, karaokeActiveColorCss } from '@/lib/editor/subtitle-style';
 
 interface TimelineViewerProps {
   timeline?: Timeline;
@@ -195,7 +195,7 @@ export function TimelineViewer({
                 <span
                   key={c.id}
                   className="timeline-viewer__subtitle-line"
-                  style={{ display: 'block', ...subtitlePosToCss(c.style), ...subtitleStyleToCss(c.style) }}
+                  style={{ display: 'block', ...subtitlePosToCss(c.style, currentTime - c.startTime), ...subtitleStyleToCss(c.style), ...subtitleGradientCss(c.style) }}
                 >
                   {c.karaoke
                     ? karaokeSegments(c, currentTime).map((seg, i) => (

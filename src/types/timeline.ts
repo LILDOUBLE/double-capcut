@@ -221,6 +221,10 @@ export interface SubtitleStyle {
   marginV?: number;
   /** 水平偏移（px，配合左/右对齐微调） */
   posOffsetX?: number;
+  /** 9M：位移动画关键帧（相对 cue 起点的秒数 + 画布像素偏移；时间线性插值） */
+  motion?: Array<{ t: number; x: number; y: number }>;
+  /** 9M：渐变字色（自上而下双色；缺省=纯色 colorHex） */
+  gradientColorHex?: string;
   /** 卡拉OK已读色 #RRGGBB */
   karaokeColorHex?: string;
   /** 淡入（秒） */

@@ -1,4 +1,4 @@
-import "./main-Bt7MF_b_.js";
+import "./main-CRotFPmz.js";
 import "electron";
 import "node:fs/promises";
 import "node:fs";

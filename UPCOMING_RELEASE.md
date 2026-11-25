@@ -1,11 +1,18 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 25, 2026 (9L 调色/蒙版关键帧)
+> **Last updated:** November 25, 2026 (9M 文字关键帧位移/渐变字色)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
 ---
+
+## 文字关键帧位移 + 渐变字色（9M） **(committed)**
+- 文字/字幕样式条新增「位移」：设 X/Y 偏移（1080p 画布像素），◆ 在**播放头位置**加位移关键帧（可多个，点标签即删）。预览逐帧线性平移；导出 ASS `\move` 逐帧真渲染（ffmpeg 抽帧实测中心 754→954→1154 线性移动）。
+- 新增「渐变字」：选第二色后文字自上而下双色渐变（预览 background-clip:text；导出 ASS 近似取主色——libass 无渐变字）。渐变与描边互斥（CSS 限制）。
+- 时间语义：位移点 `t` 相对片段起点；实测 libass `\move` 的 t1/t2 为**相对行起点的毫秒**（写厘秒/小数会被按 ms 截断致瞬移，已按实测修正并回归锁定）。
+- 字幕样式 JSON 存储，新字段零迁移，老项目兼容。
+- 测试：`tests/lib/editor/subtitle-motion.test.ts` 14 用例；全量 `1919 passed`。
 
 ## 调色/蒙版关键帧（9L） **(committed)**
 - 亮度/对比度/饱和度/色温/蒙版羽化五条新关键帧轨：滑杆右侧 ◆ 加点，点加在**播放头位置**（全属性统一改为剪映手感，含原有变换/音量轨）

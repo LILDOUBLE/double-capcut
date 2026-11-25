@@ -1,11 +1,13 @@
 // 9G 文字轨：选中字幕/文字片段的样式工具条（剪映"文本"工具栏近似）。
 // 直接改 Timeline.subtitles[cue].style；预览 CSS 与导出 ASS 共用同一份参数。
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { SubtitleCue, SubtitleStyle } from '@/types/timeline';
 import { SUBTITLE_FONTS } from '@/lib/editor/subtitle-style';
 
 interface Props {
   cue: SubtitleCue;
+  /** 9M：播放头绝对时间（位移动画 ◆ 加点位置） */
+  playhead?: number;
   onPatch: (patch: SubtitleStyle) => void;
   onDelete: () => void;
 }
@@ -16,9 +18,22 @@ function toggleBoxStyle(v: 'none' | 'box' | undefined): 'none' | 'box' {
   return v === 'box' ? 'none' : 'box';
 }
 
-export function SubtitleStyleBar({ cue, onPatch, onDelete }: Props) {
+export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete }: Props) {
   const st = cue.style ?? {};
   const patch = useCallback((p: SubtitleStyle) => onPatch(p), [onPatch]);
+  // 9M：位移动画关键帧（t 相对 cue 起点）
+  const motion = [...(st.motion ?? [])].sort((a, b) => a.t - b.t);
+  const [mx, setMx] = useState(0);
+  const [my, setMy] = useState(-60);
+  const cueTime = Math.min(Math.max(0, (playhead ?? cue.startTime) - cue.startTime), Math.max(0, cue.endTime - cue.startTime));
+  const addMotionPoint = (): void => {
+    if (motion.some((k) => Math.abs(k.t - cueTime) < 0.05)) return;
+    patch({ motion: [...motion, { t: Number(cueTime.toFixed(3)), x: mx, y: my }] });
+  };
+  const removeMotionPoint = (idx: number): void => {
+    const next = motion.filter((_, i) => i !== idx);
+    patch({ motion: next.length > 0 ? next : undefined });
+  };
 
   return (
     <div className="subtitle-style-bar" onPointerDown={(e) => e.stopPropagation()}>
@@ -147,6 +162,58 @@ export function SubtitleStyleBar({ cue, onPatch, onDelete }: Props) {
         value={st.karaokeColorHex ?? '#FFD700'}
         onChange={(e) => patch({ karaokeColorHex: e.target.value })}
       />
+      <span className="subtitle-style-bar__label">渐变字</span>
+      <input
+        className="subtitle-style-bar__color"
+        type="color"
+        title="渐变字色（自上而下第二色；与描边互斥）"
+        value={st.gradientColorHex ?? '#40A9FF'}
+        onChange={(e) => patch({ gradientColorHex: e.target.value })}
+      />
+      <button
+        type="button"
+        className={`subtitle-style-bar__btn${st.gradientColorHex ? ' subtitle-style-bar__btn--on' : ''}`}
+        title="渐变字开/关"
+        onClick={() => patch({ gradientColorHex: st.gradientColorHex ? undefined : (st.gradientColorHex ?? '#40A9FF') })}
+      >渐</button>
+      <span className="subtitle-style-bar__label">位移</span>
+      <input
+        className="subtitle-style-bar__num"
+        title="偏移 X（1080p 画布像素，正=右）"
+        type="number"
+        min={-1920}
+        max={1920}
+        value={mx}
+        onChange={(e) => setMx(Number(e.target.value) || 0)}
+      />
+      <input
+        className="subtitle-style-bar__num"
+        title="偏移 Y（1080p 画布像素，正=下）"
+        type="number"
+        min={-1080}
+        max={1080}
+        value={my}
+        onChange={(e) => setMy(Number(e.target.value) || 0)}
+      />
+      <button
+        type="button"
+        className="subtitle-style-bar__btn"
+        title={`在播放头 t=${cueTime.toFixed(2)}s 添加位移关键帧 (${mx}, ${my})`}
+        onClick={addMotionPoint}
+      >◆</button>
+      {motion.length > 0 && (
+        <span className="subtitle-style-bar__label">
+          {motion.map((k, i) => (
+            <button
+              key={`${k.t}-${i}`}
+              type="button"
+              className="subtitle-style-bar__btn"
+              title={`删除 t=${k.t.toFixed(2)}s (${k.x}, ${k.y})`}
+              onClick={() => removeMotionPoint(i)}
+            >{`${k.t.toFixed(1)}s(${k.x},${k.y})×`}</button>
+          ))}
+        </span>
+      )}
       <button type="button" className="subtitle-style-bar__btn subtitle-style-bar__btn--danger" title="删除这条文字" onClick={onDelete}>删</button>
     </div>
   );

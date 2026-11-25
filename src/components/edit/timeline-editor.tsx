@@ -4145,6 +4145,7 @@ export function TimelineEditor({
         return (
           <SubtitleStyleBar
             cue={cue}
+            playhead={currentTime}
             onPatch={(p) => setTimeline(updateSubtitleStyle(timelineRef.current, cue.id, p))}
             onDelete={() => { setTimeline(deleteSubtitle(timelineRef.current, cue.id)); setSelectedSubId(null); }}
           />

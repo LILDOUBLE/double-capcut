@@ -77,8 +77,38 @@ export function subtitleStyleToCss(st: SubtitleStyle | undefined): CSSProperties
   };
 }
 
+/** 9M：位移动画关键帧在 cueTime（相对 cue 起点秒）处的插值（画布像素）。 */
+export function cueMotionOffset(
+  motion: SubtitleStyle['motion'],
+  cueTime: number,
+): { x: number; y: number } {
+  const pts = (motion ?? []).filter((k) => Number.isFinite(k.t) && Number.isFinite(k.x) && Number.isFinite(k.y)).sort((a, b) => a.t - b.t);
+  if (pts.length === 0) return { x: 0, y: 0 };
+  if (cueTime <= pts[0]!.t) return { x: pts[0]!.x, y: pts[0]!.y };
+  const last = pts[pts.length - 1]!;
+  if (cueTime >= last.t) return { x: last.x, y: last.y };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!, b = pts[i + 1]!;
+    if (cueTime >= a.t && cueTime <= b.t) {
+      const p = (cueTime - a.t) / Math.max(1e-4, b.t - a.t);
+      return { x: a.x + p * (b.x - a.x), y: a.y + p * (b.y - a.y) };
+    }
+  }
+  return { x: last.x, y: last.y };
+}
+
+/** 9M：预览位置（含位移动画，translate 按容器高度等比）。 */
+export function subtitlePosToCss(st: SubtitleStyle | undefined, cueTime = 0): CSSProperties {
+  const base = subtitlePosToCss0(st);
+  const off = cueMotionOffset(st?.motion, cueTime);
+  if (off.x === 0 && off.y === 0) return base;
+  const u = (px: number): string => `${((px / 1080) * 100).toFixed(3)}cqh`;
+  const prev = (base.transform ?? '').trim();
+  return { ...base, transform: `${prev} translate(${u(off.x)}, ${u(off.y)})`.trim() };
+}
+
 /** 预览：位置 → overlay 定位样式（对齐 + 边距/偏移，1080p 像素）。 */
-export function subtitlePosToCss(st: SubtitleStyle | undefined): CSSProperties {
+function subtitlePosToCss0(st: SubtitleStyle | undefined): CSSProperties {
   const s = st ?? {};
   const margin = s.marginV ?? 134;
   const offset = s.posOffsetX ?? 0;
@@ -113,6 +143,19 @@ function cssAlpha(hex: string, alpha: number): string {
 /** 预览（卡拉OK逐词）：样式 → 已读词颜色 CSS。 */
 export function karaokeActiveColorCss(st: SubtitleStyle | undefined): string {
   return st?.karaokeColorHex ?? '#FFD700';
+}
+
+/** 9M：渐变字色 → CSS（自上而下两色，background-clip:text；无渐变时返回空）。 */
+export function subtitleGradientCss(st: SubtitleStyle | undefined): CSSProperties {
+  if (!st?.gradientColorHex) return {};
+  return {
+    backgroundImage: `linear-gradient(180deg, ${st.colorHex ?? '#FFFFFF'} 0%, ${st.gradientColorHex} 100%)`,
+    WebkitBackgroundClip: 'text',
+    backgroundClip: 'text',
+    color: 'transparent',
+    // 渐变字与描边不可兼得（-webkit-text-stroke 会盖住渐变），保留描边语义时忽略
+    WebkitTextStroke: undefined,
+  };
 }
 
 /** 预览：淡入淡出时长 → CSS 动画（播放进入 cue 时近似触发）。 */
@@ -155,6 +198,28 @@ function toAssStyleLine({ name, st }: AssStyleRow): string {
   const withAlpha = (c: string): string =>
     alpha === 0 ? c : `&H${(alpha + Number.parseInt(c.slice(2, 4), 16)).toString(16).padStart(2, '0').toUpperCase()}${c.slice(4)}`;
   return `Style: ${name},${font},${size},${withAlpha(primary)},${secondary},${outlineC},${backC},${s.bold ? -1 : 0},${s.italic ? -1 : 0},0,0,100,100,${spacing},0,${borderStyle},${outline},${shadow},${assAlignment(s)},60,60,${Math.round(s.marginV ?? 134)},1`;
+}
+
+/** 9M：按样式算 ASS 9 宫格锚点（PlayRes 1920x1080），\move 基准。 */
+export function assAnchor(st: SubtitleStyle | undefined): { x: number; y: number } {
+  const col = st?.hAlign === 'left' ? 60 + (st?.posOffsetX ?? 0) : st?.hAlign === 'right' ? 1920 - 60 + (st?.posOffsetX ?? 0) : 960 + (st?.posOffsetX ?? 0);
+  const mv = st?.marginV ?? 134;
+  const row = st?.vPos === 'top' ? mv : st?.vPos === 'middle' ? 540 : 1080 - mv;
+  return { x: Math.round(col), y: Math.round(row) };
+}
+
+/** 9M：motion 关键帧 → ASS \move 标签（取首末两点，线性；不足 2 点返回空串）。 */
+export function cueAssMoveTag(st: SubtitleStyle | undefined, cueStart: number, cueEnd: number): string {
+  const pts = (st?.motion ?? []).filter((k) => Number.isFinite(k.t) && Number.isFinite(k.x) && Number.isFinite(k.y)).sort((a, b) => a.t - b.t);
+  if (pts.length < 2) return '';
+  const a = assAnchor(st);
+  const p0 = pts[0]!;
+  const p1 = pts[pts.length - 1]!;
+  const dur = Math.max(0, cueEnd - cueStart);
+  // libass \move 的 t1/t2 = 相对本行起始的毫秒数（实测确认；写厘秒/小数会被按 ms 截断导致瞬移）
+  const clamp = (t: number): number => Math.min(dur, Math.max(0, t));
+  const ms = (t: number): string => String(Math.round(clamp(t) * 1000));
+  return `{\\move(${a.x + Math.round(p0.x)},${a.y + Math.round(p0.y)},${a.x + Math.round(p1.x)},${a.y + Math.round(p1.y)},${ms(p0.t)},${ms(p1.t)})}`;
 }
 
 function escAss(s: string): string {
@@ -205,7 +270,8 @@ export function buildAssDocument(subs: AssCue[]): string {
     if ((c.style?.fadeInSec ?? 0) > 0 || (c.style?.fadeOutSec ?? 0) > 0) {
       fade.push(`{\\fad(${Math.round((c.style?.fadeInSec ?? 0) * 1000)},${Math.round((c.style?.fadeOutSec ?? 0) * 1000)})}`);
     }
-    lines.push(`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},${styleFor(c)},,0,0,0,,${fade.join('')}${body}`);
+    const move = cueAssMoveTag(c.style, c.start, c.end);
+    lines.push(`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},${styleFor(c)},,0,0,0,,${fade.join('')}${move}${body}`);
   }
 
   return [
