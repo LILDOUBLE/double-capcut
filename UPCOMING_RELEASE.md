@@ -19,12 +19,20 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - DB 新列迁移：`keyframes.easing`、`clips.pan`、`tracks.ducking`、`tracks.is_duck_target`（ALTER + legacy 重建列名按 DDL 过滤，PRAGMA 不再 prepare）
 - 测试：新增 `tests/lib/editor/easing-ducking.test.ts`（端点收敛/方向性/段语义/旧数据兼容）；`KeyframeRow.property` 放宽为 string；tsc 干净，tests/lib/editor + tests/electron/db 164 passed
 
-## 第九批 9B：音频效果链 **(in progress)**
+## 第九批 9B：音频效果链 **(committed)**
 - 检查器音频页新增「音频效果」段：降噪/压缩开关 + 低频/中频/高频 EQ 滑杆(-12..12dB) + 混响强度滑杆(0..1)
 - 预览：WebAudio 统一效果链（BiquadFilter lowshelf/peaking/highshelf + DynamicsCompressor + feedback-delay 混响 dry/wet 并联），人声分离滤波并入同一链；设置签名不变不重建
 - 导出：ffmpeg `bass/equalizer/treble/acompressor/aecho` 多抽头混响（衰减数=抽头数是 ffmpeg 硬约束，实测 `aecho=1.0:0.9:80|160|320:0.65|0.45|0.33` 通过）；`src/lib/editor/audio-fx.ts` 预览/导出同源
 - DB：clips 新增 denoise/eq_low/eq_mid/eq_high/compress/reverb 六列（ALTER 迁移），upsertClip 46 列；音频效果链语音分离从 exports 内联迁移进 audio-fx（行为对齐）
 - 测试：audio-fx.test.ts 9 用例（激活判定/滤镜顺序/aecho 抽头约束），tests/lib/editor 169 全绿
+
+## 第九批 9C：画面裁剪 / 模糊 / 锐化 **(committed)**
+
+- **裁剪**：Clip 新增 cropTop/Bottom/Left/Right（0..0.45 比例）；检查器调色页「裁剪/模糊」四滑杆；预览 inset clipPath（与蒙版/转场 inset 合并内缩）；导出 `crop+scale=-2:-2`（剪映裁后放大语义，ffmpeg 实测通过）
+- **模糊**：0..20px；预览 `filter: blur()`，导出 `gblur=sigma=px/3`
+- **锐化**：0..1；预览对比度增强近似，导出 `unsharp=5:5:N`（真实锐化）
+- DB：clips 表 6 新列（crop_top/crop_bottom/crop_left/crop_right/blur/sharpen），52 列 upsert；往返测试 3 个；定向 176 全绿
+
 
 ## Highlights
 
