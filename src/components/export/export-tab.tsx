@@ -27,6 +27,7 @@ export function ExportTab() {
         trimStart: clip.trimStart,
         speed: clip.speed || 1,
         volume: clip.volume ?? 1,
+        keyframes: clip.keyframes,
         type: asset.type,
         fadeIn: clip.fadeIn ?? 0,
         fadeOut: clip.fadeOut ?? 0,
@@ -67,11 +68,12 @@ export function ExportTab() {
   );
   const latestJob = state.exports[state.exports.length - 1];
 
-  const handleRender = useCallback(async (preset: ExportPreset, fps: 24 | 30 | 60) => {
+  const handleRender = useCallback(async (preset: ExportPreset, fps: 24 | 30 | 60, encoder: 'auto' | 'nvenc' | 'x264') => {
     try {
       const job = await window.electronAPI.export.start({
         preset,
         fps,
+        encoder,
         clips: exportClips,
         totalDuration,
         subtitles: (activeTimeline.subtitles ?? []).map((c) => ({ start: c.startTime, end: c.endTime, text: c.text, words: c.words, karaoke: c.karaoke, style: c.style })),

@@ -5,12 +5,13 @@ import type { ExportPreset } from '@/types/export';
 
 interface ExportSettingsProps {
   hasClips: boolean;
-  onRender: (preset: ExportPreset, fps: 24 | 30 | 60) => void;
+  onRender: (preset: ExportPreset, fps: 24 | 30 | 60, encoder: 'auto' | 'nvenc' | 'x264') => void;
 }
 
 export function ExportSettings({ hasClips, onRender }: ExportSettingsProps) {
   const [preset, setPreset] = useState<ExportPreset>('standard');
   const [fps, setFps] = useState<24 | 30 | 60>(30);
+  const [encoder, setEncoder] = useState<'auto' | 'nvenc' | 'x264'>('auto');
 
   const presets: { value: ExportPreset; label: string; resolution: string }[] = [
     { value: 'draft', label: 'Draft', resolution: '720p' },
@@ -49,10 +50,23 @@ export function ExportSettings({ hasClips, onRender }: ExportSettingsProps) {
         </select>
       </div>
 
+      <div className="export-settings__section">
+        <div className="export-settings__label">编码器</div>
+        <select
+          className="export-settings__fps-select"
+          value={encoder}
+          onChange={(e) => setEncoder(e.target.value as 'auto' | 'nvenc' | 'x264')}
+        >
+          <option value="auto">自动（有 N 卡用硬件加速）</option>
+          <option value="nvenc">NVIDIA 硬件编码 (NVENC)</option>
+          <option value="x264">软件编码 (x264)</option>
+        </select>
+      </div>
+
       <button
         className="export-settings__render-btn"
         disabled={!hasClips}
-        onClick={() => onRender(preset, fps)}
+        onClick={() => onRender(preset, fps, encoder)}
         title={hasClips ? undefined : 'Add clips to the timeline first'}
       >
         Render

@@ -65,6 +65,11 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - 修 bug：数据库读回字幕丢 words/karaoke——重新打开项目后卡拉OK逐字高亮全部失效
 - 测试：新增 subtitle-style.test.ts 13 用例；定向 14 files / 215 tests 全绿；tsc 干净
 
+## 第九批 9I（上）：音量关键帧导出 + NVENC 硬件编码 **(in progress)**
+- 音量关键帧导出终于生效：时间轴拉好的音量包络不再只在预览里响，导出走 ffmpeg volume 逐帧表达式（实测 1→0 斜坡 RMS 正确衰减至静音）
+- 导出面板新增「编码器」下拉：自动（有 N 卡优先硬件，失败自动回退 x264）/ NVIDIA NVENC / x264 软件；NVENC 本机实测通过
+- 测试：audio-keys.test.ts 8 用例（迷你表达式解析器真验证分段语义）；定向 15 files / 223 tests 全绿；tsc 干净
+
 ## Highlights
 
 - **Director tab:** script-to-Seedance 2.5 shotlist with takes, nested Edit folders, shot-size coverage, and a camera Life slider for filmic moves

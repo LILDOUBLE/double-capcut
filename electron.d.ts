@@ -183,6 +183,7 @@ export interface ElectronAPI {
     start: (params: {
       preset?: 'draft' | 'standard' | 'high';
       fps?: number;
+  encoder?: 'auto' | 'nvenc' | 'x264';
       outputPath?: string;
       clips: Array<{
         id?: string;

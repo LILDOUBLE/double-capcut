@@ -1,7 +1,7 @@
 # 功能差距清单：DoubleFilm vs 剪映 vs 开源剪辑器
 
 对照来源：剪映专业版实际功能体系、OpenReel Video（功能体系天花板参照）、OpenCut-classic（交互手感参照）、pycapcut（剪映数据模型证据）。
-更新：2026-11-25（9G 后）。✅=已对齐 🟡=有但属近似 ❌=缺失
+更新：2026-11-25（9I上 后）。✅=已对齐 🟡=有但属近似 ❌=缺失
 
 ## 时间线 / 剪辑手感
 - ✅ 多轨（视频/音频）、分割、删除、涟漪删除(Shift+Del)、修剪、吸附、拖拽浮起、边缘自动横滚、播放头自动跟随、以播放头为锚缩放
@@ -37,7 +37,7 @@
 - ✅ 音频效果链：EQ 低/中/高(dB)、压缩、混响、降噪、人声分离（9B：检查器「音频效果」段；预览 WebAudio Biquad/DynamicsCompressor/feedback-delay 链，导出 ffmpeg bass/equalizer/treble/acompressor/aecho 多抽头实测；audio-fx.ts 预览导出同源）
 - 🟡 降噪：近似（highpass 去低频 rumble；OpenReel 三段式/AI 降噪待接模型）
 - ✅ 智能踩点（9E：beat-detect.ts 波形包络 onset-flux+自相关节拍间隔，自动踩点I 近似；选中音频右键生成节拍标记）
-- ❌ 音频关键帧导出（预览有包络，导出只落整体音量——待修）
+- ✅ 音量关键帧导出（9I：volumeExprFromKeys → ffmpeg volume='expr':eval=frame 逐帧包络，实测斜坡 RMS 正确衰减至静音）
 
 ## 字幕 / 文字
 - ✅ 智能字幕（整段转写生成 SRT 样式字幕）、字幕轨操作、导出烧字幕
@@ -60,7 +60,7 @@
 ## 导出
 - ✅ ffmpeg 滤镜链（实测：变速/移调/抠像/混合/音效 adelay+amix）、H.264/AAC
 - 🟡 转场导出为拼接近似（非真渲染）
-- ❌ 硬件编码（NVENC，剪映/OpenReel 均有）
+- ✅ NVENC 硬件编码（9I：导出面板编码器下拉 自动/硬件/软件，auto 失败自动回退 x264；实测 p5+vbr+cq 输出 h264）
 
 ## AI（剪映强项，依赖模型）
 - ✅ 已挂：智能字幕转写、AI 音乐、填补空隙、延长、蒙版

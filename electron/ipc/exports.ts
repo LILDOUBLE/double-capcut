@@ -10,6 +10,7 @@ import {
   type SoundEffectPreset,
 } from '@/lib/editor/sound-effects';
 import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
+import { volumeKeyframes, volumeExprFromKeys } from '@/lib/editor/audio-keys';
 import { curvesToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
 import { planXfadeEdges, buildXfadeGraph } from '@/lib/editor/xfade-plan';
 import { buildAssDocument } from '@/lib/editor/subtitle-style';
@@ -27,6 +28,8 @@ interface ExportSubtitleCue {
 }
 
 interface ExportParams {
+  /** 9I 视频编码器：auto=优先 NVENC 失败回退 x264；nvenc=硬件；x264=软件 */
+  encoder?: 'auto' | 'nvenc' | 'x264';
   preset?: 'draft' | 'standard' | 'high';
   fps?: number;
   outputPath?: string;
@@ -51,6 +54,7 @@ interface ExportParams {
     soundEffect?: string;
     pitch?: number;
     pan?: number;
+    keyframes?: Array<{ time: number; property: string; value: number }>;
     denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number;
     cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
     colorPreset?: string; curves?: string;
@@ -371,8 +375,17 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
         );
         if (fxChain) audioFilters.push(fxChain);
       }
-      if (volume !== 1) {
-        audioFilters.push(`volume=${volume}`);
+      {
+        // 9I 音量关键帧导出：≥2 帧逐帧表达式包络，否则退回常量音量
+        const volKeys = volumeKeyframes(clip.keyframes as never);
+        if (volKeys.length >= 2) {
+          const expr = volumeExprFromKeys(volKeys, volume);
+          if (expr) audioFilters.push(`volume='${expr}':eval=frame`);
+        } else if (volKeys.length === 1) {
+          audioFilters.push(`volume=${(volKeys[0]!.value * volume).toFixed(4)}`);
+        } else if (volume !== 1) {
+          audioFilters.push(`volume=${volume}`);
+        }
       }
       // 剪映"声像"：线性声像（p>0 偏右压低左声道，p<0 反之）
       const panV = clip.pan ?? 0;
@@ -470,13 +483,19 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
   args.push('-filter_complex', filterParts.join(';'));
   args.push('-map', videoMapLabel, '-map', sfxPresets.length > 0 ? '[outm]' : '[outa]');
 
-  // Encoding settings
-  args.push('-c:v', 'libx264', '-crf', String(preset.crf), '-preset', 'fast');
+  // Encoding settings — 9I：NVENC 硬件编码选项（crf→CQ 映射），auto 失败自动回退 x264
+  const encOrder: Array<'h264_nvenc' | 'libx264'> =
+    params.encoder === 'x264' ? ['libx264'] : ['h264_nvenc', 'libx264'];
+  const encodeArgs = (enc: 'h264_nvenc' | 'libx264'): string[] =>
+    enc === 'h264_nvenc'
+      ? ['-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', String(preset.crf), '-b:v', '0']
+      : ['-c:v', 'libx264', '-crf', String(preset.crf), '-preset', 'fast'];
   args.push('-c:a', 'aac', '-b:a', '192k');
   args.push('-y', outputPath);
 
-  return new Promise<void>((resolve, reject) => {
-    const proc = spawn(ffmpegPath, args, { cwd: path.dirname(outputPath) });
+  const attempt = (encIdx: number): Promise<void> => new Promise<void>((resolve, reject) => {
+    const enc = encOrder[encIdx] ?? 'libx264';
+    const proc = spawn(ffmpegPath, [...args.slice(0, args.length - 1), ...encodeArgs(enc), args[args.length - 1]!], { cwd: path.dirname(outputPath) });
     activeProcesses.set(jobId, proc);
 
     let stderrBuffer = '';
@@ -525,6 +544,10 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
           fileSize,
           completedAt: new Date().toISOString(),
         });
+      } else if (enc === 'h264_nvenc' && encIdx + 1 < encOrder.length && /nvenc|cuda|gpu/i.test(stderrBuffer)) {
+        stderrBuffer = '';
+        attempt(encIdx + 1).then(resolve, reject);
+        return;
       } else {
         exportJobs.set(jobId, {
           ...finalJob,
@@ -544,6 +567,7 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       reject(err);
     });
   });
+  return attempt(0);
 }
 
 export function registerExportHandlers(): void {
