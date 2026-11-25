@@ -218,7 +218,7 @@ const VALID_COLUMNS: Record<string, Set<string>> = {
   media_folders: new Set(['project_id', 'name', 'parent_id', 'created_at']),
   timelines: new Set(['project_id', 'name', 'duration', 'created_at', 'subtitles']),
   tracks: new Set(['timeline_id', 'name', 'kind', 'color', 'muted', 'solo', 'locked', 'visible', 'volume', 'ducking', 'is_duck_target', 'sort_order']),
-  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out', 'pos_x', 'pos_y', 'scale', 'rotation', 'anim_in', 'anim_out', 'anim_duration', 'brightness', 'contrast', 'saturate', 'temperature', 'mix_mode', 'mask_type', 'mask_feather', 'mask_invert', 'speed_mode', 'voice_mode', 'cutout_mode', 'cutout_bg_color', 'sound_effect', 'pitch', 'pan', 'denoise', 'eq_low', 'eq_mid', 'eq_high', 'compress', 'reverb', 'crop_top', 'crop_bottom', 'crop_left', 'crop_right', 'blur', 'sharpen', 'color_preset', 'curves']),
+  clips: new Set(['timeline_id', 'track_id', 'asset_id', 'name', 'start_time', 'duration', 'trim_start', 'trim_end', 'speed', 'opacity', 'volume', 'flip_h', 'flip_v', 'linked_clip_id', 'created_at', 'fade_in', 'fade_out', 'pos_x', 'pos_y', 'scale', 'rotation', 'anim_in', 'anim_out', 'anim_duration', 'brightness', 'contrast', 'saturate', 'temperature', 'mix_mode', 'mask_type', 'mask_feather', 'mask_invert', 'speed_mode', 'voice_mode', 'cutout_mode', 'cutout_bg_color', 'sound_effect', 'pitch', 'pan', 'denoise', 'eq_low', 'eq_mid', 'eq_high', 'compress', 'reverb', 'crop_top', 'crop_bottom', 'crop_left', 'crop_right', 'blur', 'sharpen', 'color_preset', 'curves', 'color_wheels', 'lut_path']),
   keyframes: new Set(['clip_id', 'time', 'property', 'value', 'easing']),
   transitions: new Set(['timeline_id', 'type', 'duration', 'clip_a_id', 'clip_b_id']),
   elements: new Set(['project_id', 'name', 'type', 'description', 'images', 'created_at', 'updated_at']),
@@ -549,7 +549,7 @@ export function upsertClip(db: ProjectDatabase, row: ClipRow): RunResult {
        color_preset   = excluded.color_preset,
        curves         = excluded.curves,
        color_wheels   = excluded.color_wheels,
-       lut_path        = excluded.lut_path`
+       lut_path        = excluded.lut_path`,
     [
       row.id,
       row.timeline_id,
