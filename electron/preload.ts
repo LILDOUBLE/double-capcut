@@ -183,6 +183,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('media:extract-frame', params),
     silenceDetect: (params: { inputPath: string; noiseDb?: number; minDurationSec?: number }) =>
       ipcRenderer.invoke('media:silence-detect', params) as Promise<{ windows: Array<{ start: number; end: number }> }>,
+    ttsVoices: (params?: { localePrefix?: string }) =>
+      ipcRenderer.invoke('media:tts-voices', params ?? {}) as Promise<{ voices: Array<{ ShortName: string; Locale: string; FriendlyName: string }> }>,
+    ttsSynthesize: (params: { projectId: string; assetId: string; text: string; voice?: string; rate?: string; pitch?: string }) =>
+      ipcRenderer.invoke('media:tts-synthesize', params) as Promise<{ path: string; duration: number; fileSize: number }>,
     writeTempImage: (params: { dataUrl: string }) =>
       ipcRenderer.invoke('media:write-temp-image', params),
     extractClip: (params: { inputPath: string; startTimeSec: number; durationSec: number }) =>

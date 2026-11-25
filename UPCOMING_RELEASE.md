@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 26, 2026 (9S 文字入场动画)
+> **Last updated:** November 26, 2026 (9X 文本朗读)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -133,9 +133,14 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
-### 9W 智能一键成片 **（in progress）**
+### 9W 智能一键成片 **（committed）**
 - 素材池右键新增「一键成片」：多选素材按池内顺序自动编辑成新时间线——视频/图片串主轨（图片 3s）、独立音频铺 A 轨、交界自动 0.5s 溶解（剪映半长钳制、不移动片段）
 - 时长未知素材自动探测补齐；剪映「一键成片」本地近似，零外部依赖
+
+### 9X 文本朗读（Edge TTS） **（in progress）**
+- 选中字幕点样式条「读」→ 选声音/语速 →「朗读」：微软 Edge TTS 本地直连合成（零 API key，默认 zh-CN-XiaoxiaoNeural 小晓）
+- 配音自动落入音频轨（起点对齐字幕），配音更长时字幕自动对齐延长；长文本自动切段拼接
+- 声音列表懒加载（首次打开弹层拉取，24h 缓存）；新增依赖 msedge-tts + ws
 
 ### 9V 智能去气口 **（committed）**
 - 工具栏新增剪刀按钮：ffmpeg silencedetect 检测长静音，自动切开→删除→澜漪闭合（剪映「智能剪口播」本地近似，零外部依赖）

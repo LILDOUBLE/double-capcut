@@ -1,10 +1,17 @@
 // 9G 文字轨：选中字幕/文字片段的样式工具条（剪映"文本"工具栏近似）。
 // 直接改 Timeline.subtitles[cue].style；预览 CSS 与导出 ASS 共用同一份参数。
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SubtitleCue, SubtitleStyle } from '@/types/timeline';
 import { SUBTITLE_FONTS } from '@/lib/editor/subtitle-style';
 import { TEXT_ANIM_PRESETS, TEXT_ANIM_OUT_PRESETS } from '@/lib/editor/subtitle-anim';
 import { HUAZI_PRESETS, applyHuaziPreset } from '@/lib/editor/subtitle-huazi';
+
+/** 9X 文本朗读参数（Edge TTS） */
+export interface SpeakOptions {
+  voice: string;
+  /** 语速 '+0%' 等 */
+  rate: string;
+}
 
 interface Props {
   cue: SubtitleCue;
@@ -12,6 +19,10 @@ interface Props {
   playhead?: number;
   onPatch: (patch: SubtitleStyle) => void;
   onDelete: () => void;
+  /** 9X：文本朗读（Edge TTS 合成配音并落音轨） */
+  onSpeak?: (cue: SubtitleCue, opts: SpeakOptions) => void;
+  /** 9X：朗读进行中标记（按钮禁用/提示） */
+  speakBusy?: boolean;
 }
 
 const COLOR_PRESET_HEXES = ['#FFFFFF', '#FFD700', '#FF4D4F', '#40A9FF', '#73D13D', '#000000'];
@@ -20,9 +31,30 @@ function toggleBoxStyle(v: 'none' | 'box' | undefined): 'none' | 'box' {
   return v === 'box' ? 'none' : 'box';
 }
 
-export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete }: Props) {
+export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete, onSpeak, speakBusy }: Props) {
   const st = cue.style ?? {};
   const patch = useCallback((p: SubtitleStyle) => onPatch(p), [onPatch]);
+  // 9X：文本朗读（Edge TTS）弹层
+  const [speakOpen, setSpeakOpen] = useState(false);
+  const [ttsVoices, setTtsVoices] = useState<Array<{ ShortName: string; FriendlyName: string }>>([]);
+  const [ttsVoice, setTtsVoice] = useState('zh-CN-XiaoxiaoNeural');
+  const [ttsRate, setTtsRate] = useState(0);
+  const speakRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!speakOpen || ttsVoices.length > 0) return;
+    void window.electronAPI?.media
+      ?.ttsVoices?.()
+      .then((r) => setTtsVoices(r.voices))
+      .catch(() => setTtsVoices([]));
+  }, [speakOpen, ttsVoices.length]);
+  useEffect(() => {
+    if (!speakOpen) return;
+    const onDown = (e: PointerEvent): void => {
+      if (speakRef.current && !speakRef.current.contains(e.target as Node)) setSpeakOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, [speakOpen]);
   // 9M：位移动画关键帧（t 相对 cue 起点）
   const motion = [...(st.motion ?? [])].sort((a, b) => a.t - b.t);
   const [mx, setMx] = useState(0);
@@ -250,6 +282,60 @@ export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete }: Props) {
               onClick={() => removeMotionPoint(i)}
             >{`${k.t.toFixed(1)}s(${k.x},${k.y})×`}</button>
           ))}
+        </span>
+      )}
+      {onSpeak && (
+        <span ref={speakRef} style={{ position: 'relative' }}>
+          <button
+            type="button"
+            className={`subtitle-style-bar__btn${speakOpen ? ' subtitle-style-bar__btn--on' : ''}`}
+            title="文本朗读：用 Edge 语音把这条字幕念出来，配音自动落音轨"
+            disabled={speakBusy}
+            onClick={() => setSpeakOpen((v) => !v)}
+          >{speakBusy ? '念…' : '读'}</button>
+          {speakOpen && (
+            <div
+              style={{
+                position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, zIndex: 60,
+                display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px',
+                background: '#2a2a2e', border: '1px solid #444', borderRadius: 8,
+                boxShadow: '0 6px 18px rgba(0,0,0,.45)', whiteSpace: 'nowrap',
+              }}
+            >
+              <select
+                className="subtitle-style-bar__select"
+                title="朗读声音（微软 Edge TTS，中文）"
+                value={ttsVoice}
+                onChange={(e) => setTtsVoice(e.target.value)}
+              >
+                {ttsVoices.length === 0 && <option value="zh-CN-XiaoxiaoNeural">小晓（默认）</option>}
+                {ttsVoices.map((v) => (
+                  <option key={v.ShortName} value={v.ShortName}>{v.FriendlyName.replace('Microsoft ', '').replace(' Online (Natural)', '')}</option>
+                ))}
+              </select>
+              <span className="subtitle-style-bar__label">语速</span>
+              <input
+                className="subtitle-style-bar__num"
+                type="number" min={-50} max={100} step={5}
+                title="语速偏移 %（-50~+100）"
+                value={ttsRate}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) setTtsRate(Math.max(-50, Math.min(100, v)));
+                }}
+              />
+              <button
+                type="button"
+                className="subtitle-style-bar__btn subtitle-style-bar__btn--on"
+                title="开始朗读并把配音放到字幕起点对应的音轨"
+                disabled={speakBusy}
+                onClick={() => {
+                  setSpeakOpen(false);
+                  onSpeak(cue, { voice: ttsVoice, rate: `${ttsRate >= 0 ? '+' : ''}${ttsRate}%` });
+                }}
+              >朗读</button>
+            </div>
+          )}
         </span>
       )}
       <button type="button" className="subtitle-style-bar__btn subtitle-style-bar__btn--danger" title="删除这条文字" onClick={onDelete}>删</button>

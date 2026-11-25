@@ -11,6 +11,7 @@ import os from 'node:os';
 import { getFfmpegPath, getFfprobePath, getFpcalcPath } from '../lib/ffmpeg-paths.js';
 import type { MediaJob, WorkerMessageToMain } from '../workers/media-worker-types.js';
 import { projectDir } from '../db/database.js';
+import { listEdgeTtsVoices, synthesizeEdgeTtsToFile } from '../lib/edge-tts.js';
 import { persistGeneratedAsset, queueAssetDerivationPipeline } from './generated-asset-persist.js';
 
 let worker: Worker | null = null;
@@ -347,6 +348,60 @@ export function registerMediaImportHandlers(): void {
         resolve({ windows: parseSilenceDetect(stderr || '') });
       });
     });
+  });
+
+  // media:tts-voices — 9X 文本朗读：Edge TTS 声音列表（默认中文，24h 缓存）
+  ipcMain.handle('media:tts-voices', async (_event, params: { localePrefix?: string }): Promise<{
+    voices: Array<{ ShortName: string; Locale: string; FriendlyName: string }>;
+  }> => {
+    const voices = await listEdgeTtsVoices(params?.localePrefix ?? 'zh');
+    return { voices };
+  });
+
+  // media:tts-synthesize — 9X 文本朗读：Edge TTS 合成 mp3 落入项目 generated 目录（含波形/缩略图衍生）
+  ipcMain.handle('media:tts-synthesize', async (_event, params: {
+    projectId: string;
+    assetId: string;
+    text: string;
+    voice?: string;
+    rate?: string;
+    pitch?: string;
+  }): Promise<{ path: string; duration: number; fileSize: number }> => {
+    if (!params.projectId || !params.assetId || !params.text?.trim()) {
+      throw new Error('projectId、assetId 与朗读文本不能为空');
+    }
+    const tempDir = path.join(os.tmpdir(), 'doublefilm-tts');
+    const synth = await synthesizeEdgeTtsToFile(params.text, {
+      destDir: tempDir,
+      voice: params.voice,
+      rate: params.rate,
+      pitch: params.pitch,
+    });
+    // 用 ffprobe 拿真实时长（渲染端落轨需要）
+    const duration = await new Promise<number>((resolve) => {
+      execFile(
+        getFfprobePath(),
+        ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', synth.filePath],
+        { timeout: 30_000 },
+        (err, stdout) => {
+          const v = err ? NaN : Number.parseFloat(stdout.trim());
+          resolve(Number.isFinite(v) && v > 0 ? v : 0);
+        },
+      );
+    });
+    const persisted = await persistGeneratedAsset({
+      projectId: params.projectId,
+      assetId: params.assetId,
+      assetType: 'audio',
+      localPathHint: synth.filePath,
+    });
+    if ('error' in persisted) throw new Error(persisted.error);
+    try {
+      await fsPromises.unlink(synth.filePath);
+    } catch {
+      /* ignore */
+    }
+    return { path: persisted.path, duration, fileSize: synth.fileSize };
   });
 
   // Write a base64/dataURL image (the flattened Frame Chat drawing) to a temp PNG and return its path.

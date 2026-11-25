@@ -48,7 +48,7 @@ import { toFileUrl } from '@/lib/utils/file-url';
 import aiSvg from '@/assets/ai.svg';
 import linkSvg from '@/assets/link.svg';
 import unlinkSvg from '@/assets/unlink.svg';
-import type { Timeline, Clip as TimelineClip, ToolType, Keyframe, TimelineMarker } from '@/types/timeline';
+import type { Timeline, Clip as TimelineClip, ToolType, Keyframe, TimelineMarker, SubtitleCue } from '@/types/timeline';
 import type { Asset } from '@/types/project';
 import type { WorkflowNodeData } from '@/types/workflow';
 import { clipEffectiveDuration, clipEndTime, DEFAULT_VIDEO_COLOR, DEFAULT_AUDIO_COLOR } from '@/types/timeline';
@@ -1418,6 +1418,67 @@ export function TimelineEditor({
       setDeBreathBusy(false);
     }
   }, [deBreathBusy, setTimeline, flashSubNotice]);
+
+  // ---- 9X 文本朗读（Edge TTS）：把选中字幕念出来，配音自动落音轨 ----
+  const [speakBusy, setSpeakBusy] = useState(false);
+  const handleSpeak = useCallback(async (cue: SubtitleCue, opts: { voice: string; rate: string }) => {
+    if (speakBusy) return;
+    if (!projectId) { flashSubNotice('未打开项目，无法朗读'); return; }
+    const text = cue.text.trim();
+    if (!text) { flashSubNotice('这条字幕没有文字'); return; }
+    setSpeakBusy(true);
+    flashSubNotice('正在合成语音…');
+    try {
+      const assetId = generateId();
+      const res = await window.electronAPI.media.ttsSynthesize({
+        projectId,
+        assetId,
+        text,
+        voice: opts.voice,
+        rate: opts.rate,
+      });
+      const asset: Asset = {
+        id: assetId,
+        name: `朗读 ${text.slice(0, 10)}${text.length > 10 ? '…' : ''}`,
+        type: 'audio',
+        url: toFileUrl(res.path),
+        fileRef: res.path,
+        duration: res.duration > 0 ? res.duration : undefined,
+        fileSize: res.fileSize,
+        createdAt: new Date().toISOString(),
+        status: 'online',
+      };
+      dispatch({ type: 'ADD_ASSET', asset });
+      // 放到第一个音频轨（没有就新建一条），起点对齐字幕开始时间；重叠自动避让叠轨
+      const tl = timelineRef.current;
+      let audioTrack = tl.tracks.find((t) => t.kind === 'audio');
+      let base = tl;
+      if (!audioTrack) {
+        base = addTrack(tl, 'audio');
+        audioTrack = base.tracks.find((t) => t.kind === 'audio');
+      }
+      if (!audioTrack) { flashSubNotice('找不到音频轨'); return; }
+      const { timeline: nextTl } = addClipToTrackAutoStack(base, audioTrack.id, asset, cue.startTime);
+      setTimeline(nextTl);
+      // 朗读比字幕长则把字幕延长到配音长度（剪映朗读后字幕跟配音对齐）
+      if (res.duration > cue.endTime - cue.startTime + 0.05) {
+        const placed = nextTl.clips.find((c) => c.assetId === assetId);
+        if (placed) {
+          const subs = (nextTl.subtitles ?? []).map((c) =>
+            c.id === cue.id ? { ...c, endTime: cue.startTime + res.duration } : c,
+          );
+          setTimeline({ ...nextTl, subtitles: subs });
+        }
+      }
+      probeAssetDuration(asset);
+      flashSubNotice(`朗读完成：${res.duration > 0 ? res.duration.toFixed(1) : '?'}s`);
+    } catch (err) {
+      console.error('[tts] failed:', err);
+      flashSubNotice(`朗读失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSpeakBusy(false);
+    }
+  }, [speakBusy, projectId, dispatch, setTimeline, flashSubNotice, probeAssetDuration]);
 
   // ---- 字幕轨（剪映式"智能字幕"：读取素材转录分段一键生成） ----
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
@@ -4210,6 +4271,8 @@ export function TimelineEditor({
             playhead={currentTime}
             onPatch={(p) => setTimeline(updateSubtitleStyle(timelineRef.current, cue.id, p))}
             onDelete={() => { setTimeline(deleteSubtitle(timelineRef.current, cue.id)); setSelectedSubId(null); }}
+            onSpeak={handleSpeak}
+            speakBusy={speakBusy}
           />
         );
       })()}
