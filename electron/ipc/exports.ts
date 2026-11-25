@@ -10,6 +10,7 @@ import {
   type SoundEffectPreset,
 } from '@/lib/editor/sound-effects';
 import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
+import { curvesToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
 
 interface ExportSubtitleCue {
   start: number;
@@ -46,6 +47,7 @@ interface ExportParams {
     pan?: number;
     denoise?: boolean; eqLow?: number; eqMid?: number; eqHigh?: number; compress?: boolean; reverb?: number;
     cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
+    colorPreset?: string; curves?: string;
     flipH?: boolean;
     flipV?: boolean;
     posX?: number;
@@ -236,6 +238,11 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       if (Math.abs(tp) > 0.01) {
         const d = tp * 0.2;
         videoFilters.push(`colorbalance=rm=${d.toFixed(3)}:bm=${(-d).toFixed(3)}`);
+      }
+      // 9E RGB 曲线（真渲染：ffmpeg curves 点串）
+      {
+        const curvesFilter = curvesToFFmpeg(parseCurves(clip.curves));
+        if (curvesFilter) videoFilters.push(curvesFilter);
       }
     }
     // 9C 模糊/锐化

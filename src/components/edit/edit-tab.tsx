@@ -51,6 +51,7 @@ interface PersistedTimelineView {
 interface PersistedEditView {
   pxPerSecond: number;
   snapEnabled: boolean;
+  magnetEnabled: boolean;
   trackHeight: number;
   timelineViews: Record<string, PersistedTimelineView>;
 }
@@ -74,6 +75,7 @@ function loadPersistedEditView(projectId: string): PersistedEditView {
       return {
         pxPerSecond: 50,
         snapEnabled: true,
+        magnetEnabled: false,
         trackHeight: 80,
         timelineViews: {},
       };
@@ -82,6 +84,7 @@ function loadPersistedEditView(projectId: string): PersistedEditView {
     return {
       pxPerSecond: Number.isFinite(parsed.pxPerSecond) ? Number(parsed.pxPerSecond) : 50,
       snapEnabled: typeof parsed.snapEnabled === 'boolean' ? parsed.snapEnabled : true,
+      magnetEnabled: typeof parsed.magnetEnabled === 'boolean' ? parsed.magnetEnabled : false,
       trackHeight: Number.isFinite(parsed.trackHeight) ? Number(parsed.trackHeight) : 80,
       timelineViews: parsed.timelineViews ?? {},
     };
@@ -89,6 +92,7 @@ function loadPersistedEditView(projectId: string): PersistedEditView {
     return {
       pxPerSecond: 50,
       snapEnabled: true,
+      magnetEnabled: false,
       trackHeight: 80,
       timelineViews: {},
     };
@@ -384,6 +388,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
   // Zoom / snap / track height
   const [pxPerSecond, setPxPerSecond] = useState(() => persistedViewRef.current.pxPerSecond);
   const [snapEnabled, setSnapEnabled] = useState(() => persistedViewRef.current.snapEnabled);
+  const [magnetEnabled, setMagnetEnabled] = useState(() => persistedViewRef.current.magnetEnabled);
   const [trackHeight, setTrackHeight] = useState(() => persistedViewRef.current.trackHeight);
 
   // Suppress unused for UI-only mutedTrackIds (consumed by track styling below)
@@ -416,10 +421,11 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
       ...persistedViewRef.current,
       pxPerSecond,
       snapEnabled,
+      magnetEnabled,
       trackHeight,
     };
     schedulePersistEditView();
-  }, [pxPerSecond, snapEnabled, trackHeight, schedulePersistEditView]);
+  }, [pxPerSecond, snapEnabled, magnetEnabled, trackHeight, schedulePersistEditView]);
 
   useEffect(() => {
     const saved = persistedViewRef.current.timelineViews[timeline.id] ?? defaultTimelineView();
@@ -1158,6 +1164,8 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
             onVaSplitChange={handleTimelineVaSplitPersist}
             onClipDoubleClick={handleClipDoubleClick}
             onSnapToggle={() => setSnapEnabled((v) => !v)}
+            magnetEnabled={magnetEnabled}
+            onMagnetToggle={() => setMagnetEnabled((v) => !v)}
             draggingAsset={draggingAsset}
             onZoomChange={setPxPerSecond}
             onOpenTransitionPanel={handleOpenTransitionPanel}

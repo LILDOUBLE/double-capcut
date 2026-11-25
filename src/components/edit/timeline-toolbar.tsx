@@ -19,6 +19,9 @@ interface TimelineToolbarProps {
   onPaste: () => void;
   onFreeze: () => void;
   onSmartSubs: () => void;
+  onAutoBeat: () => void;
+  magnetEnabled: boolean;
+  onMagnetToggle: () => void;
   onAddTransition: () => void;
 }
 
@@ -53,6 +56,17 @@ const SubsIcon = () => (
     <path d="M7 16h3" />
   </Ico>
 );
+const BeatIcon = () => (
+  <Ico>
+    <path d="M2 18h4l3-9 3 12 3-15 3 12 2-6h2" fill="none" />
+  </Ico>
+);
+const MagnetIcon = () => (
+  <Ico>
+    <path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" fill="none" />
+    <path d="M6 8h4M14 8h4" />
+  </Ico>
+);
 const TransitionIcon = () => (
   <Ico>
     <rect x="3" y="6" width="8" height="12" rx="1" />
@@ -68,6 +82,7 @@ interface BtnDef {
   icon: React.ReactNode;
   onClick: () => void;
   modeTool?: ToolType;
+  toggleActive?: boolean;
 }
 
 export function TimelineToolbar({
@@ -83,6 +98,9 @@ export function TimelineToolbar({
   onPaste,
   onFreeze,
   onSmartSubs,
+  onAutoBeat,
+  magnetEnabled,
+  onMagnetToggle,
   onAddTransition,
 }: TimelineToolbarProps) {
   const toggleMode = (tool: ToolType) =>
@@ -115,6 +133,10 @@ export function TimelineToolbar({
     ],
     [
       { key: 'smartSubs', title: '智能字幕：用转录结果一键生成字幕轨', icon: <SubsIcon />, onClick: onSmartSubs },
+      { key: 'beat', title: '智能踩点：按选中音频片段的节拍自动打标记（未选中=最长音频）', icon: <BeatIcon />, onClick: onAutoBeat },
+    ],
+    [
+      { key: 'magnet', title: magnetEnabled ? '磁性轨道：开（拖动/删除后空隙自动闭合并吸附）' : '磁性轨道：关', icon: <MagnetIcon />, onClick: onMagnetToggle, toggleActive: magnetEnabled },
     ],
   ];
 
@@ -126,7 +148,7 @@ export function TimelineToolbar({
             <button
               key={btn.key}
               type="button"
-              className={`tl-toolbar__btn ${btn.modeTool && btn.modeTool === activeTool ? 'tl-toolbar__btn--active' : ''}`}
+              className={`tl-toolbar__btn ${(btn.modeTool && btn.modeTool === activeTool) || btn.toggleActive ? 'tl-toolbar__btn--active' : ''}`}
               title={btn.title}
               onClick={btn.onClick}
             >

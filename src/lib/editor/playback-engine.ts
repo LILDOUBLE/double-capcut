@@ -6,6 +6,7 @@ import { isOverlapTransition, transitionFrameVisual, maskVisual } from './transi
 import { clipAnimVisual } from './clip-animation';
 import { findSoundEffect } from './sound-effects';
 import { buildAudioFxChain, audioFxActive, clipAudioFx, type AudioFxChain } from './audio-fx';
+import { curvesActive, curvePreviewFilters } from './color-grades';
 import type { SoundEffectPreset } from './sound-effects';
 import { toFileUrl } from '@/lib/utils/file-url';
 import { mediaDebug, mediaDebugWarn } from '@/lib/debug/media-debug';
@@ -915,6 +916,11 @@ export class PlaybackEngine {
       // 9C 模糊/锐化（锐化预览=对比度增强近似，导出 unsharp）
       if ((entry.clip.blur ?? 0) > 0.05) filterBits.push(`blur(${(entry.clip.blur ?? 0).toFixed(1)}px)`);
       if ((entry.clip.sharpen ?? 0) > 0.01) filterBits.push(`contrast(${(1 + (entry.clip.sharpen ?? 0) * 0.15).toFixed(3)})`);
+      // 9E RGB 曲线预览近似（曲线折算亮度/对比乘子；导出为真 curves）
+      if (curvesActive(entry.clip.curves)) {
+        const cv = curvePreviewFilters(entry.clip.curves);
+        filterBits.push(`brightness(${cv.brightness.toFixed(3)}) contrast(${cv.contrast.toFixed(3)})`);
+      }
       if (tv.filterExtra) filterBits.push(tv.filterExtra);
       if (entry.clip.cutoutMode && entry.clip.cutoutMode !== 'none') {
         // 抠像预览近似：主体=提高对比+去背景边缘（真实语义需模型分割，见导出注释）

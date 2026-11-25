@@ -34,13 +34,21 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - DB：clips 表 6 新列（crop_top/crop_bottom/crop_left/crop_right/blur/sharpen），52 列 upsert；往返测试 3 个；定向 176 全绿
 
 
-## 第九批 9D：卡拉OK字幕 **(in progress)**
+## 第九批 9D：卡拉OK字幕 **(committed)**
 
 - **词级时间戳贯通**：智能字幕导入保留 whisper 词级 `words`（绝对时间线秒）；长句自动拆分时词按字符占比随分句分配，保证每句 ≥1 词、不重不漏
 - **卡拉OK开关**：字幕块单条选中显示「唱」切换按钮；字幕轨道头「唱」按钮一键全轨开/关（仅有词级时间戳的字幕生效）；开启的字幕块显示黄色「唱」角标
 - **预览逐字点亮**：播放器字幕叠加按播放头逐字变黄（`karaokeSegments`，英文词自动补空格、中文逐字相邻、无词时间戳回退整句）
 - **导出烧录**：ASS `\k<厘秒>` 逐字标签 + 配色（未读白、已读黄，与预览一致），ffmpeg 抽帧 1.2s/3.8s 视觉验证逐字点亮正确
 - 测试：`tests/lib/editor/karaoke-subtitles.test.ts` 7 用例（导入offset、开关、进度、空格、回退、拆分分配、SRT兼容）；定向 183 全绿；tsc 干净
+
+## 第九批 9E：调色曲线 / 磁性轨道 / 智能踩点 **(in progress)**
+- 一键调色预设：检查器调色页 8 款滤镜按钮（胶片/复古/冷色/暖色/黑白/鲜艳/奶油/暗角），替换式开关，曲线数据随片段入库（color_preset/curves 两列迁移）
+- RGB 曲线：内嵌 SVG 曲线编辑器（单击加点、拖动调形、双击删点，最多 4 点）；导出走 ffmpeg curves= 真渲染（master/r/g/b，实测通过），预览为亮度/对比度近似
+- 顺带修复 9C 遗留 bug：clip upsert 的 ON CONFLICT 漏 crop/blur/sharpen 等列，更新后裁剪参数不落库
+- 磁性轨道：时间轴工具栏磁铁开关（持久化）；开启后普通删除与拖拽落定自动闭合空隙（compactTracks/closeTrackGapAfter，联动片段跟移）
+- 智能踩点：选中音频右键「智能踩点」，从波形峰值包络检测节拍（onset flux+自相关估间隔），按 trim/speed 映射生成橙色「节拍」标记，重复点击增量去重
+- 测试：新增 color-beat.test.ts 9 用例，修 beat-detect 重采样索引 bug；定向 12 files / 192 tests 全绿
 
 ## Highlights
 

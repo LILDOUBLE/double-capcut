@@ -252,6 +252,58 @@ export function pruneEmptyTracks(timeline: Timeline): Timeline {
   return tl;
 }
 
+/**
+ * 9E 磁性轨道：把指定轨道上的片段整体向左收紧（消除空洞，首片段贴 0）。
+ * 每条轨道独立按 startTime 排序后顺次紧贴。返回新 Timeline。
+ */
+export function compactTracks(timeline: Timeline, trackIds: string[]): Timeline {
+  if (trackIds.length === 0) return timeline;
+  const ids = new Set(trackIds);
+  const clips = [...timeline.clips];
+  for (const trackId of ids) {
+    const onTrack = clips.filter((c) => c.trackId === trackId).sort((a, b) => a.startTime - b.startTime);
+    let cursor = 0;
+    for (const c of onTrack) {
+      const eff = clipEffectiveDuration(c);
+      if (c.startTime > cursor + 1e-6) c.startTime = cursor;
+      cursor = Math.max(cursor, c.startTime + eff);
+    }
+  }
+  return withDuration({ ...timeline, clips });
+}
+/**
+ * 9E 磁性轨道：把 fromTime 之后指定轨道上的所有片段（含联动片段）整体左移 gap 秒，
+ * 用于闭合一个空洞。不动空洞左侧/前段的片段。返回新 Timeline。
+ */
+export function closeTrackGapAfter(
+  timeline: Timeline,
+  trackId: string,
+  fromTime: number,
+  gap: number,
+): Timeline {
+  if (gap <= 1e-6) return timeline;
+  const moved = new Map<string, number>(); // clipId -> delta
+  for (const c of timeline.clips) {
+    if (c.trackId !== trackId) continue;
+    if (c.startTime < fromTime - 1e-6) continue;
+    moved.set(c.id, gap);
+  }
+  if (moved.size === 0) return timeline;
+  // 联动片段同步移动
+  for (const c of timeline.clips) {
+    for (const lid of c.linkedClipIds ?? []) {
+      if (moved.has(c.id) && !moved.has(lid)) moved.set(lid, moved.get(c.id)!);
+    }
+  }
+  return withDuration({
+    ...timeline,
+    clips: timeline.clips.map((c) =>
+      moved.has(c.id)
+        ? { ...c, startTime: Math.max(0, c.startTime - moved.get(c.id)!) }
+        : c,
+    ),
+  });
+}
 export function removeClip(timeline: Timeline, clipId: string): Timeline {
   const clip = timeline.clips.find((c) => c.id === clipId);
   const linkedIds = new Set(getLinkedIds(clip));
@@ -1486,7 +1538,7 @@ export function createSyncedTimeline(
 export function updateClipProperties(
   timeline: Timeline,
   clipId: string,
-  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'mixMode' | 'maskType' | 'maskFeather' | 'maskInvert' | 'speedMode' | 'voiceMode' | 'cutoutMode' | 'cutoutBgColor' | 'soundEffect' | 'pitch' | 'pan' | 'denoise' | 'eqLow' | 'eqMid' | 'eqHigh' | 'compress' | 'reverb' | 'cropTop' | 'cropBottom' | 'cropLeft' | 'cropRight' | 'blur' | 'sharpen'>>,
+  updates: Partial<Pick<Clip, 'speed' | 'opacity' | 'volume' | 'flipH' | 'flipV' | 'posX' | 'posY' | 'scale' | 'rotation' | 'animIn' | 'animOut' | 'animDuration' | 'brightness' | 'contrast' | 'saturate' | 'temperature' | 'colorPreset' | 'curves' | 'mixMode' | 'maskType' | 'maskFeather' | 'maskInvert' | 'speedMode' | 'voiceMode' | 'cutoutMode' | 'cutoutBgColor' | 'soundEffect' | 'pitch' | 'pan' | 'denoise' | 'eqLow' | 'eqMid' | 'eqHigh' | 'compress' | 'reverb' | 'cropTop' | 'cropBottom' | 'cropLeft' | 'cropRight' | 'blur' | 'sharpen'>>,
 ): Timeline {
   const clip = timeline.clips.find((c) => c.id === clipId);
   const linkedIds = new Set(getLinkedIds(clip));

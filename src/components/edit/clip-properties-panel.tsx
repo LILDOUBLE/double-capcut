@@ -6,6 +6,7 @@ import { ANIM_IN_PRESETS, ANIM_OUT_PRESETS, DEFAULT_ANIM_DURATION } from '@/lib/
 import { MIX_MODES, MIX_MODE_LABELS, MASK_TYPES, MASK_TYPE_LABELS } from '@/lib/editor/transition-render';
 import { SOUND_EFFECT_PRESETS } from '@/lib/editor/sound-effects';
 import { EASING_PRESETS } from '@/lib/editor/easing';
+import { COLOR_PRESETS, curvesActive, type CurveChannel, type CurvePoints } from '@/lib/editor/color-grades';
 
 interface ClipUpdate {
   speed?: number;
@@ -47,6 +48,8 @@ interface ClipUpdate {
   sharpen?: number;
   contrast?: number;
   saturate?: number;
+  colorPreset?: string;
+  curves?: Record<string, Array<[number, number]>> | null;
 }
 
 interface ClipPropertiesPanelProps {
@@ -150,6 +153,87 @@ function SliderRow(props: {
   );
 }
 
+/** 9E RGB 曲线小编辑器：SVG 交互，单击加控制点，拖动移动，双击删除（端点不可删） */
+function CurveEditor(props: {
+  value: CurvePoints | undefined;
+  onChange: (next: CurvePoints | null) => void;
+}) {
+  const { value, onChange } = props;
+  const channel: CurveChannel = 'rgb';
+  const pts = value?.[channel] ?? [];
+  const SIZE = 150;
+  const PAD = 8;
+  const toSvg = (v: number) => PAD + v * (SIZE - 2 * PAD);
+  const fromSvg = (px: number) => Math.max(0, Math.min(1, (px - PAD) / (SIZE - 2 * PAD)));
+  const handlePointer = (e: React.PointerEvent<SVGSVGElement>, mode: 'add' | 'move', index?: number) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = fromSvg(((e.clientX - rect.left) / rect.width) * SIZE);
+    const y = fromSvg(((e.clientY - rect.top) / rect.height) * SIZE);
+    if (mode === 'move' && index !== undefined) {
+      const next = pts.map((q, i) => (i === index ? ([q[0], y] as [number, number]) : q));
+      onChange({ ...(value ?? {}), [channel]: next });
+    }
+  };
+  const handleDown = (e: React.PointerEvent<SVGSVGElement>, index?: number) => {
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = fromSvg(((e.clientX - rect.left) / rect.width) * SIZE);
+    if (index === undefined) {
+      // 加点：最多 4 个；加在中间（不抢端点位置）
+      if (pts.length >= 4) return;
+      const y = fromSvg(((e.clientY - rect.top) / rect.height) * SIZE);
+      const next = [...pts, [x, y] as [number, number]].sort((a, b) => a[0] - b[0]);
+      onChange({ ...(value ?? {}), [channel]: next });
+      return;
+    }
+    handlePointer(e, 'move', index);
+    const onMove = (ev: PointerEvent) => {
+      const cx = fromSvg(((ev.clientX - rect.left) / rect.width) * SIZE);
+      const cy = fromSvg(((ev.clientY - rect.top) / rect.height) * SIZE);
+      const next = pts.map((q, i) => (i === index ? ([cx, cy] as [number, number]) : q)).sort((a, b) => a[0] - b[0]);
+      onChange({ ...(value ?? {}), [channel]: next });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+  // 曲线路径（含两端恒等锚定：首点前=首点y，末点后=末点y）
+  const sorted = [...pts].sort((a, b) => a[0] - b[0]);
+  const pathBits = [`M ${toSvg(0)} ${toSvg(sorted[0]?.[1] ?? 0)}`];
+  for (const q of sorted) pathBits.push(`L ${toSvg(q[0])} ${toSvg(q[1])}`);
+  pathBits.push(`L ${toSvg(1)} ${toSvg(sorted[sorted.length - 1]?.[1] ?? 1)}`);
+  return (
+    <svg
+      className="df-curve-editor"
+      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      width={SIZE}
+      height={SIZE}
+      onPointerDown={(e) => {
+        const t = e.target as SVGElement;
+        const idx = t.getAttribute('data-kf');
+        handleDown(e, idx ? Number(idx) : undefined);
+      }}
+      onDoubleClick={(e) => {
+        const t = e.target as SVGElement;
+        const idx = t.getAttribute('data-kf');
+        if (idx === null) return;
+        const i = Number(idx);
+        if (i === 0 || i === pts.length - 1) return; // 端点保留
+        const next = pts.filter((_, j) => j !== i);
+        onChange(next.length >= 2 ? { ...(value ?? {}), [channel]: next } : null);
+      }}
+    >
+      <line x1={PAD} y1={toSvg(0)} x2={toSvg(1)} y2={toSvg(1)} className="df-curve-editor__diag" />
+      <path d={pathBits.join(' ')} className="df-curve-editor__path" />
+      {pts.map((q, i) => (
+        <circle key={i} data-kf={i} cx={toSvg(q[0])} cy={toSvg(q[1])} r={5} className="df-curve-editor__pt" />
+      ))}
+    </svg>
+  );
+}
 export function ClipPropertiesPanel({
   clip,
   asset,
@@ -794,9 +878,44 @@ export function ClipPropertiesPanel({
             onChange={(v) => update({ temperature: v })}
             defaultValue={0}
           />
+          <div className="clip-properties-panel__section-title" style={{ marginTop: 8 }}>滤镜预设</div>
+          <div className="df-color-presets">
+            {COLOR_PRESETS.map((pr) => (
+              <button
+                key={pr.id}
+                className={`df-color-presets__btn${clip.colorPreset === pr.id ? ' df-color-presets__btn--active' : ''}`}
+                title={`${pr.name}（再次点击取消该滤镜）`}
+                onClick={() => {
+                  const turningOff = clip.colorPreset === pr.id;
+                  update({
+                    colorPreset: turningOff ? undefined : pr.id,
+                    brightness: turningOff ? 0 : pr.brightness,
+                    contrast: turningOff ? 0 : pr.contrast,
+                    saturate: turningOff ? 0 : pr.saturate,
+                    temperature: turningOff ? 0 : pr.temperature,
+                    curves: turningOff ? undefined : pr.curves ?? undefined,
+                  });
+                }}
+              >
+                {pr.name}
+              </button>
+            ))}
+          </div>
+          <div className="clip-properties-panel__section-title" style={{ marginTop: 8 }}>RGB 曲线</div>
+          <div className="df-curve-editor-row">
+            <CurveEditor
+              value={clip.curves}
+              onChange={(next) => update({ curves: (next as CurvePoints | null) ?? undefined })}
+            />
+            <div className="df-curve-editor-hint">
+              单击加控制点（最多4）
+              <br />拖动移动，双击删点
+              <br />预览为近似，导出为真曲线
+            </div>
+          </div>
           <button
             className="clip-properties-panel__add-kf"
-            onClick={() => update({ brightness: 0, contrast: 0, saturate: 0, temperature: 0 })}
+            onClick={() => update({ brightness: 0, contrast: 0, saturate: 0, temperature: 0, colorPreset: undefined, curves: undefined })}
           >
             重置调色
           </button>

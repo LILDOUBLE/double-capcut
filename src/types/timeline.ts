@@ -1,3 +1,4 @@
+import type { CurvePoints } from '../lib/editor/color-grades';
 export type TrackKind = 'video' | 'audio';
 
 export type ToolType =
@@ -60,6 +61,10 @@ export interface Clip {
   blur?: number;
   /** 画面锐化 0..1（导出 unsharp，预览 contrast 近似） */
   sharpen?: number;
+  /** 调色预设 id（9E，color-grades.ts COLOR_PRESETS；仅记录来源标记） */
+  colorPreset?: string;
+  /** RGB 曲线控制点（9E）：0..4 点/通道，导出 ffmpeg curves，预览近似 */
+  curves?: CurvePoints;
   /** 音频效果链（9B，剪映式）：降噪 / EQ 低中高(dB) / 压缩 / 混响 0..1 */
   denoise?: boolean;
   eqLow?: number;

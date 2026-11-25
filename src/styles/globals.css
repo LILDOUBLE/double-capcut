@@ -24684,3 +24684,62 @@ input[type='range']::-moz-range-track {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* 9E 调色预设按钮组 */
+.df-color-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.df-color-presets__btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ddd;
+  cursor: pointer;
+}
+.df-color-presets__btn:hover { background: rgba(255, 255, 255, 0.12); }
+.df-color-presets__btn--active {
+  border-color: #4a9eff;
+  color: #fff;
+  background: rgba(74, 158, 255, 0.18);
+}
+/* 9E RGB 曲线编辑器 */
+.df-curve-editor-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 6px 0;
+}
+.df-curve-editor {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  touch-action: none;
+  cursor: crosshair;
+  flex: none;
+}
+.df-curve-editor__diag {
+  stroke: rgba(255, 255, 255, 0.15);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.df-curve-editor__path {
+  fill: none;
+  stroke: #4a9eff;
+  stroke-width: 1.6;
+}
+.df-curve-editor__pt {
+  fill: #fff;
+  stroke: #4a9eff;
+  stroke-width: 1.4;
+  cursor: grab;
+}
+.df-curve-editor-hint {
+  font-size: 11px;
+  line-height: 1.7;
+  color: #888;
+}

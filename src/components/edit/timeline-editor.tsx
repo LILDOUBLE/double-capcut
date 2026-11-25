@@ -36,6 +36,8 @@ import {
   unlinkAllFromClip,
   getLinkedIds,
   setClipFade,
+  closeTrackGapAfter,
+  compactTracks,
 } from '@/lib/editor/timeline-operations';
 import { importTranscriptionSubtitles, moveSubtitle, deleteSubtitle, updateSubtitleText, subtitlesToSrt, setSubtitleKaraoke } from '@/lib/editor/subtitle-operations';
 import { SyncAudioDialog } from './sync-audio-dialog';
@@ -49,6 +51,7 @@ import type { Timeline, Clip as TimelineClip, ToolType, Keyframe, TimelineMarker
 import type { Asset } from '@/types/project';
 import type { WorkflowNodeData } from '@/types/workflow';
 import { clipEffectiveDuration, clipEndTime, DEFAULT_VIDEO_COLOR, DEFAULT_AUDIO_COLOR } from '@/types/timeline';
+import { detectBeatsFromPeaks } from '@/lib/editor/beat-detect';
 
 const LABEL_WIDTH = 150;
 const FPS = 24; // assumed frame rate for snap-to-frame grid
@@ -87,6 +90,9 @@ interface TimelineEditorProps {
   selectedTransitionId?: string | null;
   /** 点击轨道上的转场角标 */
   onSelectTransition?: (transitionId: string | null) => void;
+  /** 9E 磁性轨道开关（默认关） */
+  magnetEnabled?: boolean;
+  onMagnetToggle?: () => void;
 }
 
 export function TimelineEditor({
@@ -115,6 +121,8 @@ export function TimelineEditor({
   onOpenTransitionPanel,
   selectedTransitionId,
   onSelectTransition,
+  magnetEnabled = false,
+  onMagnetToggle,
 }: TimelineEditorProps) {
   const { state, dispatch, projectId } = useWorkspace();
   const timeline = getActiveTimeline(state);
@@ -538,6 +546,7 @@ export function TimelineEditor({
     clipId: string;
     startX: number;
     initStartTime: number;
+    initTrackId: string;
     // IDs of temporarily created tracks (created on drag-above, removed on drag-back-down)
     tempTrackIds: string[];
     duplicate: boolean;
@@ -652,7 +661,7 @@ export function TimelineEditor({
   // Called by ClipCard on pointerdown for a move — starts the document-level drag
   const handleMoveStart = useCallback(
     (clipId: string, startX: number, initStartTime: number, duplicate: boolean) => {
-      moveDragRef.current = { clipId, startX, initStartTime, tempTrackIds: [], duplicate, duplicatedClipIds: null };
+      { const c0 = timelineRef.current.clips.find((x) => x.id === clipId); moveDragRef.current = { clipId, startX, initStartTime, initTrackId: c0?.trackId ?? '', tempTrackIds: [], duplicate, duplicatedClipIds: null }; }
       // 剪映式"浮起"反馈：被拖片段（含多选整组）标记 dragging（state 传递，跨轨 remount 不丢）
       const sel = selectedClipIdsRef.current;
       setDraggedClipIds(sel.size > 1 && sel.has(clipId) ? new Set(sel) : new Set([clipId]));
@@ -673,6 +682,8 @@ export function TimelineEditor({
   // Document-level pointermove/pointerup for smooth cross-track clip dragging.
   // This lives in TimelineEditor so it survives ClipCard unmount/remount across tracks.
   // 避让档案：clipId → 被避让挤走前的轨道。选择集未变时，把片段往回拖可优先回到该轨。
+  const magnetEnabledRef = useRef(magnetEnabled);
+  magnetEnabledRef.current = magnetEnabled;
   const lastAvoidanceRef = useRef<Map<string, string>>(new Map());
   const selectionKey = useMemo(() => [...selectedClipIds].sort().join(','), [selectedClipIds]);
   useEffect(() => {
@@ -946,6 +957,23 @@ export function TimelineEditor({
         if (c && c.trackId !== intendedTrack) nextAvoidance.set(cid, intendedTrack);
       }
       lastAvoidanceRef.current = nextAvoidance;
+      // 9E 磁性轨道：片段被拖离原轨道后，闭合原轨道留下的空洞
+      if (magnetEnabledRef.current && !drag.duplicate && drag.initTrackId) {
+        const orig = timelineRef.current.clips.find((x) => x.id === drag.clipId);
+        if (orig) {
+          const eff = clipEffectiveDuration(orig);
+          const from = orig.startTime + eff - 1e-4;
+          const prevEnd = tl.clips
+            .filter((c) => c.trackId === drag.initTrackId && c.startTime + clipEffectiveDuration(c) <= from + 1e-3)
+            .reduce((m, c) => Math.max(m, c.startTime + clipEffectiveDuration(c)), 0);
+          const candidates = tl.clips
+            .filter((c) => c.trackId === drag.initTrackId && c.startTime >= from && !movedIds.has(c.id))
+            .sort((a, b) => a.startTime - b.startTime);
+          if (candidates.length > 0 && candidates[0].startTime > prevEnd + 1e-4) {
+            tl = closeTrackGapAfter(tl, drag.initTrackId, candidates[0].startTime - 1e-4, candidates[0].startTime - prevEnd);
+          }
+        }
+      }
       setTimelineRef.current(tl);
       timelineRef.current = tl;
       // Temp tracks stay if the user released above — they're already real tracks now.
@@ -1230,13 +1258,74 @@ export function TimelineEditor({
     const selected = selectedClipIdsRef.current;
     if (selected.size === 0) return;
     let tl = timelineRef.current;
+    // 9E 磁性轨道：记录受影响轨道，删除后整轨收紧补位
+    const affectedTracks = new Set<string>();
+    if (magnetEnabledRef.current) {
+      for (const id of selected) {
+        const c = tl.clips.find((x) => x.id === id);
+        if (c) affectedTracks.add(c.trackId);
+      }
+    }
     for (const id of selected) {
       tl = removeClip(tl, id);
     }
+    if (affectedTracks.size > 0) tl = compactTracks(tl, [...affectedTracks]);
     setTimeline(tl);
     onSelectClips(new Set());
     closeClipCtxMenu();
   }, [setTimeline, onSelectClips, closeClipCtxMenu]);
+
+  /** 9E 智能踩点：取选中音频（或最长音频）的波形峰值，检测节拍后生成标记 */
+  const handleAutoBeat = useCallback(async () => {
+    const tl = timelineRef.current;
+    const sel = [...selectedClipIdsRef.current];
+    const audioClips = tl.clips.filter((c) => {
+      const t = tl.tracks.find((tr) => tr.id === c.trackId);
+      return t?.kind === 'audio';
+    });
+    let target: TimelineClip | undefined;
+    for (const id of sel) {
+      const c = audioClips.find((x) => x.id === id);
+      if (c) { target = c; break; }
+    }
+    if (!target) {
+      // 未选中音频：退化到视频联动的音频；再退化到最长音频片段
+      const vsel = sel.map((id) => tl.clips.find((x) => x.id === id)).find((c) => c && tl.tracks.find((tr) => tr.id === c.trackId)?.kind !== 'audio');
+      for (const lid of vsel?.linkedClipIds ?? []) {
+        const c = audioClips.find((x) => x.id === lid);
+        if (c) { target = c; break; }
+      }
+      if (!target) target = [...audioClips].sort((a, b) => b.duration - a.duration)[0];
+    }
+    if (!target) { flashSubNotice('时间线上还没有音频片段'); return; }
+    const asset = assetsRef.current.find((a) => a.id === target!.assetId);
+    const peaks = (asset?.metadata?.waveform as number[] | undefined) ?? [];
+    const assetDur = (asset?.metadata?.duration as number | undefined) ?? 0;
+    if (peaks.length < 40 || assetDur <= 0) { flashSubNotice('该音频还没有波形数据，稍等片刻再试'); return; }
+    setBeatBusy(true);
+    try {
+      const beats = detectBeatsFromPeaks(peaks, peaks.length / assetDur);
+      if (beats.length === 0) { flashSubNotice('没有检测到明显节拍'); return; }
+      // 片段源内时间 → 时间线时间：(trimStart + t*speed) 映射到 startTime 后
+      const clipStart = target.startTime;
+      const spd = target.speed || 1;
+      const srcEnd = target.duration - target.trimEnd;
+      const markers = beats
+        .filter((b) => b >= target!.trimStart - 1e-6 && b <= srcEnd + 1e-6)
+        .map((b) => clipStart + (b - target!.trimStart) / spd)
+        .map((t) => ({ id: generateId(), time: Math.round(t * 100) / 100, color: '#e67e22', label: '节拍' }));
+      // 去重（与已有标记近重合的跳过）
+      const existing = (timelineRef.current.markers ?? []).map((m) => m.time);
+      const fresh = markers.filter((m, i) => !existing.some((e) => Math.abs(e - m.time) < 0.05) && !markers.slice(0, i).some((p) => Math.abs(p.time - m.time) < 0.05));
+      const cur = timelineRef.current;
+      setTimeline({ ...cur, markers: [...(cur.markers ?? []), ...fresh] });
+      flashSubNotice(`踩到 ${fresh.length} 个节拍点`);
+    } catch {
+      flashSubNotice('读取波形失败');
+    } finally {
+      setBeatBusy(false);
+    }
+  }, [setTimeline, flashSubNotice]);
 
   // ── 剪映式工具栏动作 ──
 
@@ -1393,6 +1482,7 @@ export function TimelineEditor({
   }, [_onSeek]);
 
   // 冻结：在播放头处抓取当前画面帧，生成静照插入原位置（剪映式定格）
+  const [beatBusy, setBeatBusy] = useState(false);
   const [freezeBusy, setFreezeBusy] = useState(false);
   const handleToolbarFreeze = useCallback(async () => {
     if (freezeBusy) return;
@@ -3788,9 +3878,13 @@ export function TimelineEditor({
         onPaste={handleClipPaste}
         onFreeze={handleToolbarFreeze}
         onSmartSubs={handleSmartSubs}
+        onAutoBeat={handleAutoBeat}
+        magnetEnabled={magnetEnabled}
+        onMagnetToggle={onMagnetToggle ?? (() => {})}
         onAddTransition={() => onOpenTransitionPanel?.()}
       />
       {freezeBusy && <div className="timeline-editor__freeze-busy">正在生成冻结帧…</div>}
+      {beatBusy && <div className="timeline-editor__freeze-busy">正在检测节拍…</div>}
       {/* Ruler row — sticky, shared across both sections */}
       <div className="timeline-editor__ruler-wrapper">
         <div className="timeline-editor__scroll timeline-editor__scroll--ruler" ref={scrollRef} onScroll={handleRulerScroll}>
