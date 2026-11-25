@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react';
  * 每条字幕可带独立样式；预览 CSS 与导出 ASS 共用同一份参数，保证所见即所得。
  */
 import type { SubtitleStyle } from '@/types/timeline';
-import { cueAssAnim, cueAssAnimMove } from './subtitle-anim';
+import { cueAssAnim, cueAssAnimMove, cueAssAnimOut } from './subtitle-anim';
 
 /** ASS 生成输入 cue（时间线绝对秒；导出端与字幕 startTime/endTime 结构均可映射到此）。 */
 export interface AssCue {
@@ -302,8 +302,12 @@ export function buildAssDocument(subs: AssCue[]): string {
     if ((c.style?.fadeInSec ?? 0) > 0 || (c.style?.fadeOutSec ?? 0) > 0) {
       fade.push(`{\\fad(${Math.round((c.style?.fadeInSec ?? 0) * 1000)},${Math.round((c.style?.fadeOutSec ?? 0) * 1000)})}`);
     }
+    // 9U：出场动画（放最后——libass 同类标签后者生效，出场动画优先于 fadeOutSec；位移类亦覆盖 motion 尾态）
+    const animOutTag = (!karaokeLine && c.style?.animPresetOut)
+      ? (cueAssAnimOut(c.style, c.start, c.end, assAnchor(c.style).x, assAnchor(c.style).y) ?? '')
+      : '';
     const move = cueAssMoveTag(c.style, c.start, c.end);
-    lines.push(`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},${styleFor(c)},,0,0,0,,${fade.join('')}${move}${animTag}${body}`);
+    lines.push(`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},${styleFor(c)},,0,0,0,,${fade.join('')}${move}${animTag}${animOutTag}${body}`);
   }
 
   return [

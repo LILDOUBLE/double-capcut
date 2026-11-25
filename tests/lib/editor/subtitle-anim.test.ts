@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   TEXT_ANIM_PRESETS, isAnimPreset, typewriterDuration, cueAnimState, cueAnimCharCount, cueAnimCss,
   cueAssAnim, cueAssAnimMove,
+  TEXT_ANIM_OUT_PRESETS, isAnimOutPreset, cueAnimStateOut, cueAnimCssCombined, cueAssAnimOut,
 } from '@/lib/editor/subtitle-anim';
 import { buildAssDocument } from '@/lib/editor/subtitle-style';
 
@@ -86,5 +87,57 @@ describe('9S ASS 导出动画', () => {
     expect(lines[1]).toContain('\\move(960,1006,960,946,0,400)');
     expect(lines[2]).not.toContain('\\move');
     expect(lines[2]).not.toContain('\\k');
+  });
+});
+
+describe('9U 出场动画', () => {
+  it('预设清单与判定', () => {
+    expect(TEXT_ANIM_OUT_PRESETS.length).toBe(8);
+    expect(new Set(TEXT_ANIM_OUT_PRESETS.map((p) => p.id)).size).toBe(8);
+    expect(isAnimOutPreset('slideOutLeft')).toBe(true);
+    expect(isAnimOutPreset('rise')).toBe(false); // 入场 id 不是出场 id
+  });
+  it('cueAnimStateOut：未进入出场段 null；段末=完全离场', () => {
+    expect(cueAnimStateOut(undefined, 0.2)).toBeNull();
+    expect(cueAnimStateOut({ animPresetOut: 'rise' }, 0.2)).toBeNull(); // 非法 id
+    expect(cueAnimStateOut({ animPresetOut: 'fadeOut' }, 0.5)).toBeNull(); // 还没到 0.4s 窗口
+    const end = cueAnimStateOut({ animPresetOut: 'slideOutLeft' }, 0)!;
+    expect(end.opacity).toBeCloseTo(0, 3);
+    expect(end.txPx).toBeCloseTo(-300, 3);
+    const start = cueAnimStateOut({ animPresetOut: 'zoomOut' }, 0.4 - 0.001)!;
+    expect(start.opacity).toBeGreaterThan(0.99);
+    expect(start.scale!).toBeLessThan(1.01);
+  });
+  it('cueAnimCssCombined：入场出场可共存，中段=中性', () => {
+    const st = { animPreset: 'rise', animPresetOut: 'slideOutLeft' };
+    const mid = cueAnimCssCombined(st, 2, 5); // cue 中段
+    expect(mid.transform).toBeUndefined();
+    expect(mid.opacity).toBeUndefined();
+    const out = cueAnimCssCombined(st, 4.9, 5); // 出场段
+    expect(out.transform).toContain('translate(');
+    expect(out.opacity!).toBeLessThan(0.6);
+    const both = cueAnimCssCombined(st, 0, 0.3); // 极短 cue：入场出场同时
+    expect(both.opacity).toBeLessThan(0.5);
+  });
+  it('cueAssAnimOut：位移=结尾 \\move + \\fad；变换=\\t；渐出=\\fad', () => {
+    const sl = cueAssAnimOut({ animPresetOut: 'slideOutLeft' }, 1, 4, 960, 946)!;
+    expect(sl).toContain('\\move(960,946,660,946,2600,3000)'); // t2=行内绝对毫秒
+    expect(sl).toContain('\\fad(0,400)');
+    expect(cueAssAnimOut({ animPresetOut: 'zoomOut' }, 1, 4, 960, 946)!).toContain('\\t(2600,3000,\\fscx160\\fscy160)');
+    expect(cueAssAnimOut({ animPresetOut: 'fadeOut' }, 1, 4, 960, 946)!).toBe('{\\fad(0,400)}');
+    expect(cueAssAnimOut({ animPresetOut: 'rise' }, 1, 4, 960, 946)).toBeNull(); // 非法出场 id
+  });
+  it('buildAssDocument：出场标签在行内最后；卡拉OK cue 不叠加', () => {
+    const ass = buildAssDocument([
+      { id: 'a', text: '渐出测试', start: 1, end: 4, style: { animPreset: 'rise', animPresetOut: 'fadeOut' } },
+      { id: 'b', text: '滑出', start: 5, end: 8, style: { animPresetOut: 'slideOutRight' } },
+      { id: 'c', text: '卡拉OK', start: 9, end: 12, karaoke: true, words: [{ start: 9, end: 10, word: '卡' }, { start: 10, end: 11, word: '拉' }, { start: 11, end: 12, word: 'OK' }], style: { animPresetOut: 'fadeOut' } },
+    ]);
+    const lines = ass.split('\n').filter((l) => l.startsWith('Dialogue:'));
+    expect(lines[0]).toContain('\\move(960,1006,960,946,0,400)'); // 入场
+    expect(lines[0]).toContain('\\fad(0,400)'); // 出场在最后
+    expect(lines[0].indexOf('\\fad(0,400)')).toBeGreaterThan(lines[0].indexOf('\\move(960,1006'));
+    expect(lines[1]).toContain('\\move(960,946,1260,946,2600,3000)');
+    expect(lines[2]).not.toContain('\\fad(0,400)'); // 卡拉OK优先
   });
 });

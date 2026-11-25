@@ -125,6 +125,69 @@ export function cueAnimCss(st: SubtitleStyle | undefined, cueTime: number): CSSP
   return css;
 }
 
+// ---- 9U 出场动画 ----
+// 与入场镜像：入场是"偏移→0"，出场是"0→偏移"（在 cue 结束前 0.4s 内推进，easeIn 加速离场）。
+export const TEXT_ANIM_OUT_PRESETS: AnimPreset[] = [
+  { id: 'fadeOut', label: '渐出' },
+  { id: 'slideOutLeft', label: '左滑出' },
+  { id: 'slideOutRight', label: '右滑出' },
+  { id: 'riseOut', label: '上飘出' },
+  { id: 'fallOut', label: '下坠出' },
+  { id: 'zoomOut', label: '放大出' },
+  { id: 'shrinkOut', label: '缩小出' },
+  { id: 'spinOut', label: '旋转出' },
+];
+
+const ANIM_OUT_IDS = new Set(TEXT_ANIM_OUT_PRESETS.map((p) => p.id));
+const DEFAULT_DUR_OUT = 0.4;
+
+export function isAnimOutPreset(id: string | undefined): boolean {
+  return !!id && ANIM_OUT_IDS.has(id);
+}
+
+const easeInCubic = (p: number): number => p * p * p;
+
+/** 出场动画在 timeLeft（距 cue 结束秒）处的状态；未进入出场段/无动画返回 null。 */
+export function cueAnimStateOut(st: SubtitleStyle | undefined, timeLeft: number): CueAnimState | null {
+  const id = st?.animPresetOut;
+  if (!isAnimOutPreset(id)) return null;
+  if (timeLeft >= DEFAULT_DUR_OUT) return null;
+  const p = clamp01(1 - timeLeft / DEFAULT_DUR_OUT); // 0=稳定 1=完全离场
+  const e = easeInCubic(p);
+  const opacity = 1 - e;
+  switch (id) {
+    case 'fadeOut': return { opacity };
+    case 'slideOutLeft': return { txPx: -e * 300, opacity };
+    case 'slideOutRight': return { txPx: e * 300, opacity };
+    case 'riseOut': return { tyPx: -e * 80, opacity };
+    case 'fallOut': return { tyPx: e * 80, opacity };
+    case 'zoomOut': return { scale: 1 + 0.6 * e, opacity };
+    case 'shrinkOut': return { scale: Math.max(0.01, 1 - 0.6 * e), opacity };
+    case 'spinOut': return { rotateDeg: e * 180, opacity };
+    default: return null;
+  }
+}
+
+/** 预览：入场态 + 出场态合并（opacity 相乘，transform 各自独立——长 cue 两者不重叠；极短 cue 同时作用）。 */
+export function cueAnimCssCombined(st: SubtitleStyle | undefined, cueTime: number, cueDur: number): CSSProperties {
+  const css: CSSProperties = {};
+  const sin = cueAnimState(st, cueTime);
+  const sout = cueAnimStateOut(st, cueDur - cueTime);
+  const parts: string[] = [];
+  const u = (px: number): string => `${((px / 1080) * 100).toFixed(3)}cqh`;
+  const tx = (sin?.txPx ?? 0) + (sout?.txPx ?? 0);
+  const ty = (sin?.tyPx ?? 0) + (sout?.tyPx ?? 0);
+  const rot = (sin?.rotateDeg ?? 0) + (sout?.rotateDeg ?? 0);
+  const sc = (sin?.scale ?? 1) * (sout?.scale ?? 1);
+  if (tx || ty) parts.push(`translate(${u(tx)}, ${u(ty)})`);
+  if (rot) parts.push(`rotate(${rot.toFixed(2)}deg)`);
+  if (sc !== 1) parts.push(`scale(${sc.toFixed(3)})`);
+  if (parts.length) css.transform = parts.join(' ');
+  const op = (sin?.opacity ?? 1) * (sout?.opacity ?? 1);
+  if (op < 1) css.opacity = op;
+  return css;
+}
+
 // ---- ASS 导出 ----
 function escAss(s: string): string {
   return s.replace(/\{/g, '(').replace(/\}/g, ')').replace(/[\r\n]+/g, ' ');
@@ -175,6 +238,32 @@ export function cueAssAnimMove(st: SubtitleStyle | undefined, ax: number, ay: nu
     case 'fall': return `{\\move(${ax},${ay - 60},${ax},${ay},0,${ms(DEFAULT_DUR)})\\fad(${ms(DEFAULT_DUR)},0)}`;
     case 'slideLeft': return `{\\move(${ax - 300},${ay},${ax},${ay},0,${ms(DEFAULT_DUR)})\\fad(${ms(DEFAULT_DUR)},0)}`;
     case 'slideRight': return `{\\move(${ax + 300},${ay},${ax},${ay},0,${ms(DEFAULT_DUR)})\\fad(${ms(DEFAULT_DUR)},0)}`;
+    default: return null;
+  }
+}
+
+/**
+ * 9U 出场动画 → ASS 行内标签（t1/t2 用行内绝对毫秒，避开负数 t2 兼容性）。
+ * 卡拉OK cue 返回 null（与入场同规则）。与用户 fadeOutSec 同设时出场动画优先
+ * （本标签 \\fad 在行内更靠后，libass 后者生效）。
+ */
+export function cueAssAnimOut(st: SubtitleStyle | undefined, cueStart: number, cueEnd: number, ax: number, ay: number): string | null {
+  const id = st?.animPresetOut;
+  if (!isAnimOutPreset(id)) return null;
+  const durMs = Math.max(0, Math.round((cueEnd - cueStart) * 1000));
+  const D = Math.round(DEFAULT_DUR_OUT * 1000);
+  const t1 = Math.max(0, durMs - D);
+  const t2 = durMs;
+  const fadeOut = `{\\fad(0,${t2 - t1})}`;
+  switch (id) {
+    case 'fadeOut': return `{\\fad(0,${D > durMs ? durMs : D})}`;
+    case 'slideOutLeft': return `{\\move(${ax},${ay},${ax - 300},${ay},${t1},${t2})}${fadeOut}`;
+    case 'slideOutRight': return `{\\move(${ax},${ay},${ax + 300},${ay},${t1},${t2})}${fadeOut}`;
+    case 'riseOut': return `{\\move(${ax},${ay},${ax},${ay - 80},${t1},${t2})}${fadeOut}`;
+    case 'fallOut': return `{\\move(${ax},${ay},${ax},${ay + 80},${t1},${t2})}${fadeOut}`;
+    case 'zoomOut': return `{\\t(${t1},${t2},\\fscx160\\fscy160)}${fadeOut}`;
+    case 'shrinkOut': return `{\\t(${t1},${t2},\\fscx40\\fscy40)}${fadeOut}`;
+    case 'spinOut': return `{\\t(${t1},${t2},\\frz180)}${fadeOut}`;
     default: return null;
   }
 }

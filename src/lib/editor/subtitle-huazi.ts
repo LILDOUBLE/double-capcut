@@ -65,6 +65,7 @@ export function applyHuaziPreset(current: SubtitleStyle | undefined, presetId: s
     fadeOutSec: current?.fadeOutSec,
     karaokeColorHex: current?.karaokeColorHex,
     animPreset: current?.animPreset,
+    animPresetOut: current?.animPresetOut,
     motion: current?.motion,
   };
 }

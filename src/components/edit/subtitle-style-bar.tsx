@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import type { SubtitleCue, SubtitleStyle } from '@/types/timeline';
 import { SUBTITLE_FONTS } from '@/lib/editor/subtitle-style';
-import { TEXT_ANIM_PRESETS } from '@/lib/editor/subtitle-anim';
+import { TEXT_ANIM_PRESETS, TEXT_ANIM_OUT_PRESETS } from '@/lib/editor/subtitle-anim';
 import { HUAZI_PRESETS, applyHuaziPreset } from '@/lib/editor/subtitle-huazi';
 
 interface Props {
@@ -188,9 +188,9 @@ export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete }: Props) {
         type="button"
         className={`subtitle-style-bar__btn${st.gradientColorHex ? ' subtitle-style-bar__btn--on' : ''}`}
         title="渐变字开/关"
-        onClick={() => patch({ gradientColorHex: st.gradientColorHex ? undefined : (st.gradientColorHex ?? '#40A9FF') })}
+        onClick={() => patch({ gradientColorHex: st.gradientColorHex ? undefined : '#40A9FF' })}
       >渐</button>
-      <span className="subtitle-style-bar__label">动画</span>
+      <span className="subtitle-style-bar__label">入场</span>
       <select
         className="subtitle-style-bar__select"
         title="入场动画（预览实时；导出 ASS 真渲染；打字机/卡拉OK同开时卡拉OK优先）"
@@ -199,6 +199,18 @@ export function SubtitleStyleBar({ cue, playhead, onPatch, onDelete }: Props) {
       >
         <option value="">无</option>
         {TEXT_ANIM_PRESETS.map((p) => (
+          <option key={p.id} value={p.id}>{p.label}</option>
+        ))}
+      </select>
+      <span className="subtitle-style-bar__label">出场</span>
+      <select
+        className="subtitle-style-bar__select"
+        title="出场动画（cue 结束前 0.4s 播出口；预览实时；导出 ASS 真渲染；与「淡出秒数」同设时出场动画优先）"
+        value={st.animPresetOut ?? ''}
+        onChange={(e) => patch({ animPresetOut: e.target.value || undefined })}
+      >
+        <option value="">无</option>
+        {TEXT_ANIM_OUT_PRESETS.map((p) => (
           <option key={p.id} value={p.id}>{p.label}</option>
         ))}
       </select>

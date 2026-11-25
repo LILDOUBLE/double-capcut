@@ -7,7 +7,7 @@ import { toFileUrl } from '@/lib/utils/file-url';
 import type { PlaybackProxyMode } from '@/lib/editor/playback-engine';
 import { karaokeSegments } from '@/lib/editor/subtitle-operations';
 import { subtitlePosToCss, subtitleStyleToCss, subtitleGradientCss, karaokeActiveColorCss } from '@/lib/editor/subtitle-style';
-import { cueAnimCss, cueAnimCharCount } from '@/lib/editor/subtitle-anim';
+import { cueAnimCssCombined, cueAnimCharCount } from '@/lib/editor/subtitle-anim';
 
 interface TimelineViewerProps {
   timeline?: Timeline;
@@ -193,9 +193,9 @@ export function TimelineViewer({
           return (
             <div className="timeline-viewer__subtitle-overlay" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', containerType: 'size' }}>
               {cues.map((c) => {
-                // 9S：入场动画（确定性按 cueTime 计算，拖动播放头也正确）
+                // 9S/9U：入场+出场动画（确定性按 cueTime 计算，拖动播放头也正确）
                 const cueTimeS = currentTime - c.startTime;
-                const anim = cueAnimCss(c.style, cueTimeS);
+                const anim = cueAnimCssCombined(c.style, cueTimeS, c.endTime - c.startTime);
                 const shown = c.karaoke
                   ? null
                   : (() => {
