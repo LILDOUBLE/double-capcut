@@ -19,6 +19,7 @@ interface TimelineToolbarProps {
   onPaste: () => void;
   onFreeze: () => void;
   onSmartSubs: () => void;
+  onDeBreath: () => void;
   onAutoBeat: () => void;
   magnetEnabled: boolean;
   onMagnetToggle: () => void;
@@ -54,6 +55,13 @@ const SubsIcon = () => (
     <rect x="3" y="5" width="18" height="14" rx="2" />
     <path d="M7 13h4M13 13h4" />
     <path d="M7 16h3" />
+  </Ico>
+);
+const ScissorsIcon = () => (
+  <Ico>
+    <circle cx="6" cy="6" r="2.5" />
+    <circle cx="6" cy="18" r="2.5" />
+    <path d="M8.2 7.6L20 18M8.2 16.4L20 6" />
   </Ico>
 );
 const BeatIcon = () => (
@@ -98,6 +106,7 @@ export function TimelineToolbar({
   onPaste,
   onFreeze,
   onSmartSubs,
+  onDeBreath,
   onAutoBeat,
   magnetEnabled,
   onMagnetToggle,
@@ -133,6 +142,7 @@ export function TimelineToolbar({
     ],
     [
       { key: 'smartSubs', title: '智能字幕：用转录结果一键生成字幕轨', icon: <SubsIcon />, onClick: onSmartSubs },
+      { key: 'deBreath', title: '智能去气口：检测并剪掉选中片段（未选中=全部）里的长静音，后段自动闭合，字幕同步平移', icon: <ScissorsIcon />, onClick: onDeBreath },
       { key: 'beat', title: '智能踩点：按选中音频片段的节拍自动打标记（未选中=最长音频）', icon: <BeatIcon />, onClick: onAutoBeat },
     ],
     [

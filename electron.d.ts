@@ -691,6 +691,7 @@ export interface ElectronAPI {
     onJobComplete: (cb: (data: { jobId: string; result: unknown; assetId?: string; jobType?: string }) => void) => (() => void);
     onJobError: (cb: (data: { jobId: string; error: string; assetId?: string; jobType?: string }) => void) => (() => void);
     extractFrame: (params: { inputPath: string; timeSec: number }) => Promise<{ outputPath: string } | null>;
+    silenceDetect: (params: { inputPath: string; noiseDb?: number; minDurationSec?: number }) => Promise<{ windows: Array<{ start: number; end: number }> }>;
     writeTempImage: (params: { dataUrl: string }) => Promise<{ outputPath: string }>;
     extractClip: (params: { inputPath: string; startTimeSec: number; durationSec: number }) => Promise<{ outputPath: string } | null>;
     trimVideo: (params: { inputPath: string; startSec: number; endSec: number; projectId: string }) => Promise<{ outputPath: string } | null>;

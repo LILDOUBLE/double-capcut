@@ -167,6 +167,7 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
     cancelJob: (jobId) => electron.ipcRenderer.invoke("media:cancel-job", jobId),
     queueProcessing: (params) => electron.ipcRenderer.invoke("media:queue-processing", params),
     extractFrame: (params) => electron.ipcRenderer.invoke("media:extract-frame", params),
+    silenceDetect: (params) => electron.ipcRenderer.invoke("media:silence-detect", params),
     writeTempImage: (params) => electron.ipcRenderer.invoke("media:write-temp-image", params),
     extractClip: (params) => electron.ipcRenderer.invoke("media:extract-clip", params),
     trimVideo: (params) => electron.ipcRenderer.invoke("media:trim-video", params),

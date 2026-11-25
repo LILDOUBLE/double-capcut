@@ -133,6 +133,10 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
+### 9V 智能去气口 **（in progress）**
+- 工具栏新增剪刀按钮：ffmpeg silencedetect 检测长静音，自动切开→删除→澜漪闭合（剪映「智能剪口播」本地近似，零外部依赖）
+- 切点保护 0.12s 防切字；字幕与词级时间戳同步平移；悬空转场自动清理；同素材多片段只检测一次
+
 ### 9U 字幕出场动画 **（committed）**
 - 字幕样式条新增「出场」下拉：8 款退场动画（渐出/左滑出/右滑出/上飘出/下坠出/放大出/缩小出/旋转出），cue 结束前 0.4s 播放
 - 预览按剩余时间确定性计算，与入场动画可共存；导出 ASS 行尾 \move/\t/\fad 真渲染；与「淡出秒数」同设时出场动画优先

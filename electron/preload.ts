@@ -181,6 +181,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     queueProcessing: (params: unknown) => ipcRenderer.invoke('media:queue-processing', params),
     extractFrame: (params: { inputPath: string; timeSec: number }) =>
       ipcRenderer.invoke('media:extract-frame', params),
+    silenceDetect: (params: { inputPath: string; noiseDb?: number; minDurationSec?: number }) =>
+      ipcRenderer.invoke('media:silence-detect', params) as Promise<{ windows: Array<{ start: number; end: number }> }>,
     writeTempImage: (params: { dataUrl: string }) =>
       ipcRenderer.invoke('media:write-temp-image', params),
     extractClip: (params: { inputPath: string; startTimeSec: number; durationSec: number }) =>

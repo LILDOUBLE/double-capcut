@@ -52,6 +52,7 @@ import type { Timeline, Clip as TimelineClip, ToolType, Keyframe, TimelineMarker
 import type { Asset } from '@/types/project';
 import type { WorkflowNodeData } from '@/types/workflow';
 import { clipEffectiveDuration, clipEndTime, DEFAULT_VIDEO_COLOR, DEFAULT_AUDIO_COLOR } from '@/types/timeline';
+import { removeSilenceOnTimeline, shiftCuesPastRemovals } from '@/lib/editor/remove-silence';
 import { detectBeatsFromPeaks } from '@/lib/editor/beat-detect';
 
 const LABEL_WIDTH = 150;
@@ -1358,6 +1359,65 @@ export function TimelineEditor({
     const sel = selectedClipIdsRef.current;
     setTimeline(trimEdgeAtTime(tl, currentTimeRef.current, 'out', sel.size ? [...sel] : undefined));
   }, [setTimeline]);
+
+  // ---- 9V 智能去气口：对目标片段跑 silencedetect，切掉静音段并涟漪闭合 ----
+  const [deBreathBusy, setDeBreathBusy] = useState(false);
+  const handleDeBreath = useCallback(async () => {
+    if (deBreathBusy) return;
+    const tl = timelineRef.current;
+    const kindOf = (trackId: string) => tl.tracks.find((t) => t.id === trackId)?.kind;
+    const targetClips = tl.clips.filter((c) => kindOf(c.trackId) === 'video' || kindOf(c.trackId) === 'audio');
+    if (targetClips.length === 0) { flashSubNotice('时间线上还没有视频/音频片段'); return; }
+    // 处理范围 = 选中片段 > 全部片段（与剪映"全选再点智能剪口播"一致）
+    const sel = selectedClipIdsRef.current;
+    const scope = sel.size ? targetClips.filter((c) => sel.has(c.id)) : targetClips;
+    if (scope.length === 0) { flashSubNotice('选中的片段不在视频/音频轨上'); return; }
+    setDeBreathBusy(true);
+    try {
+      // 按素材聚合：同素材只跑一次 silencedetect
+      const byAsset = new Map<string, typeof scope>();
+      for (const c of scope) {
+        const list = byAsset.get(c.assetId) ?? [];
+        list.push(c);
+        byAsset.set(c.assetId, list);
+      }
+      const windowsByClip: Record<string, Array<{ start: number; end: number }>> = {};
+      let analyzed = 0;
+      for (const [assetId, clips] of byAsset) {
+        const asset = assetsRef.current.find((a) => a.id === assetId);
+        const mediaPath = asset?.fileRef || asset?.url || '';
+        if (!mediaPath) continue;
+        const res = await window.electronAPI.media.silenceDetect({ inputPath: mediaPath }).catch(() => null);
+        if (!res || res.windows.length === 0) continue;
+        analyzed += 1;
+        for (const c of clips) windowsByClip[c.id] = res.windows;
+      }
+      if (Object.keys(windowsByClip).length === 0) {
+        flashSubNotice('没有检测到明显气口（长静音）');
+        return;
+      }
+      const { timeline: next, removed, trimmedSec, removedRangesByClip } = removeSilenceOnTimeline(tl, { windowsByClip });
+      if (removed === 0) { flashSubNotice('检测到的静音窗都在切点保护范围内，未删'); return; }
+      // 字幕/词级时间戳同步平移（SubtitleCue 是 startTime/endTime，临时映射成 start/end）
+      const allRemoved = Object.values(removedRangesByClip).flat();
+      const shiftedSubs = shiftCuesPastRemovals(
+        (tl.subtitles ?? []).map((c) => ({ ...c, start: c.startTime, end: c.endTime })),
+        allRemoved,
+      ).map((cue) => {
+        const { start: _s, end: _e, ...rest } = cue;
+        return {
+          ...rest,
+          startTime: cue.start,
+          endTime: cue.end,
+          words: cue.words ? shiftCuesPastRemovals(cue.words, allRemoved) : cue.words,
+        };
+      });
+      setTimeline({ ...next, subtitles: shiftedSubs.length ? shiftedSubs : (next.subtitles ?? []) });
+      flashSubNotice(`去气口：删了 ${removed} 段，缩短 ${trimmedSec.toFixed(1)} 秒${analyzed < byAsset.size ? `（${byAsset.size - analyzed} 个素材无静音数据跳过）` : ''}`);
+    } finally {
+      setDeBreathBusy(false);
+    }
+  }, [deBreathBusy, setTimeline, flashSubNotice]);
 
   // ---- 字幕轨（剪映式"智能字幕"：读取素材转录分段一键生成） ----
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
@@ -3879,12 +3939,14 @@ export function TimelineEditor({
         onPaste={handleClipPaste}
         onFreeze={handleToolbarFreeze}
         onSmartSubs={handleSmartSubs}
+        onDeBreath={handleDeBreath}
         onAutoBeat={handleAutoBeat}
         magnetEnabled={magnetEnabled}
         onMagnetToggle={onMagnetToggle ?? (() => {})}
         onAddTransition={() => onOpenTransitionPanel?.()}
       />
       {freezeBusy && <div className="timeline-editor__freeze-busy">正在生成冻结帧…</div>}
+      {deBreathBusy && <div className="timeline-editor__freeze-busy">正在检测气口…</div>}
       {beatBusy && <div className="timeline-editor__freeze-busy">正在检测节拍…</div>}
       {/* Ruler row — sticky, shared across both sections */}
       <div className="timeline-editor__ruler-wrapper">

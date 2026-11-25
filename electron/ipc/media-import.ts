@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import crypto from 'node:crypto';
+import { parseSilenceDetect } from '@/lib/llm/acoustic-analysis';
 import os from 'node:os';
 import { getFfmpegPath, getFfprobePath, getFpcalcPath } from '../lib/ffmpeg-paths.js';
 import type { MediaJob, WorkerMessageToMain } from '../workers/media-worker-types.js';
@@ -322,6 +323,28 @@ export function registerMediaImportHandlers(): void {
           return;
         }
         resolve({ outputPath });
+      });
+    });
+  });
+
+  // media:silence-detect — 9V 智能去气口：跑 ffmpeg silencedetect，返回解析后的静音窗
+  ipcMain.handle('media:silence-detect', async (_event, params: {
+    inputPath: string;
+    noiseDb?: number;
+    minDurationSec?: number;
+  }): Promise<{ windows: Array<{ start: number; end: number }> }> => {
+    const ffmpegPath = getFfmpegPath();
+    const noise = params.noiseDb ?? -40;
+    const d = params.minDurationSec ?? 0.2;
+    const args = [
+      '-i', params.inputPath,
+      '-af', `silencedetect=noise=${noise}dB:d=${d}`,
+      '-f', 'null', '-',
+    ];
+    return new Promise((resolve) => {
+      execFile(ffmpegPath, args, { timeout: 10 * 60 * 1000, maxBuffer: 16 * 1024 * 1024 }, (err, _stdout, stderr) => {
+        if (err && !stderr) { resolve({ windows: [] }); return; }
+        resolve({ windows: parseSilenceDetect(stderr || '') });
       });
     });
   });
