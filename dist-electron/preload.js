@@ -168,6 +168,8 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
     queueProcessing: (params) => electron.ipcRenderer.invoke("media:queue-processing", params),
     extractFrame: (params) => electron.ipcRenderer.invoke("media:extract-frame", params),
     silenceDetect: (params) => electron.ipcRenderer.invoke("media:silence-detect", params),
+    ttsVoices: (params) => electron.ipcRenderer.invoke("media:tts-voices", params ?? {}),
+    ttsSynthesize: (params) => electron.ipcRenderer.invoke("media:tts-synthesize", params),
     writeTempImage: (params) => electron.ipcRenderer.invoke("media:write-temp-image", params),
     extractClip: (params) => electron.ipcRenderer.invoke("media:extract-clip", params),
     trimVideo: (params) => electron.ipcRenderer.invoke("media:trim-video", params),
