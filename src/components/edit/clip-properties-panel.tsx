@@ -53,6 +53,9 @@ interface ClipUpdate {
   curves?: Record<string, Array<[number, number]>> | null;
   colorWheels?: ColorWheels | null;
   lutPath?: string | null;
+  highlights?: number;
+  shadows?: number;
+  fadeAmount?: number;
 }
 
 interface ClipPropertiesPanelProps {
@@ -933,6 +936,36 @@ export function ClipPropertiesPanel({
             onChange={(v) => update({ temperature: v })}
             defaultValue={0}
           />
+          <SliderRow
+            label="高光"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={clip.highlights ?? 0}
+            unitScale={100}
+            onChange={(v) => update({ highlights: v })}
+            defaultValue={0}
+          />
+          <SliderRow
+            label="阴影"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={clip.shadows ?? 0}
+            unitScale={100}
+            onChange={(v) => update({ shadows: v })}
+            defaultValue={0}
+          />
+          <SliderRow
+            label="褪色"
+            min={0}
+            max={1}
+            step={0.01}
+            value={clip.fadeAmount ?? 0}
+            unitScale={100}
+            onChange={(v) => update({ fadeAmount: v })}
+            defaultValue={0}
+          />
           <div className="clip-properties-panel__section-title" style={{ marginTop: 8 }}>滤镜预设</div>
           <div className="df-color-presets">
             {COLOR_PRESETS.map((pr) => (
@@ -1011,7 +1044,7 @@ export function ClipPropertiesPanel({
           </div>
           <button
             className="clip-properties-panel__add-kf"
-            onClick={() => update({ brightness: 0, contrast: 0, saturate: 0, temperature: 0, colorPreset: undefined, curves: undefined, colorWheels: undefined, lutPath: undefined })}
+            onClick={() => update({ brightness: 0, contrast: 0, saturate: 0, temperature: 0, highlights: 0, shadows: 0, fadeAmount: 0, colorPreset: undefined, curves: undefined, colorWheels: undefined, lutPath: undefined })}
           >
             重置调色
           </button>

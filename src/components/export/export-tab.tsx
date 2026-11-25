@@ -88,6 +88,7 @@ export function ExportTab() {
         curves: clip.curves ? JSON.stringify(clip.curves) : undefined,
         colorWheels: clip.colorWheels ? JSON.stringify(clip.colorWheels) : undefined,
         lutPath: clip.lutPath,
+        highlights: clip.highlights, shadows: clip.shadows, fadeAmount: clip.fadeAmount,
       }];
     });
   }, [activeTimeline.clips, activeTimeline.tracks, state.assets]);

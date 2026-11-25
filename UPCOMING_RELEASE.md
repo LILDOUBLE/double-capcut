@@ -1,11 +1,17 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 25, 2026 (9H 预览转场 canvas 真合成)
+> **Last updated:** November 25, 2026 (9K 高光/阴影/褪色)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
 ---
+
+## 调色面板：高光 / 阴影 / 褪色（9K） **(committed)**
+- 调色页新增三条滑杆：高光（-100..100，调亮部电平）、阴影（-100..100，调暗部电平）、褪色（0..100，抬黑点做胶片褪色感），DB 新列 highlights/shadows/fade_amount
+- 导出真渲染：折算 ffmpeg `curves=master` 五点串（0/0.25/0.5/0.75/1），按序单调化保证极端组合曲线不交叉；单轨与多轨两条导出路径都接入；ffmpeg 实测滤镜通过
+- 预览 brightness/contrast 折算近似（同 9E 曲线/9I 色轮的预览策略）；「重置调色」一并归零
+- 新增 `highlights-shadows-fade.test.ts` 9 用例（单调性/限幅/滤镜串格式）；SQL 守卫测试同步 59 列
 
 ## 预览转场 canvas 逐帧真合成（9H） **(committed)**
 - 骑缝转场预览从「DOM 双层透明度近似」升级为 canvas 逐帧真合成：`transition-compositor.ts` 在转场窗口内隐藏 A/B 两个 DOM 层，把它们的当前帧（video 实时帧 / img / 冻结 canvas）drawImage 到盖在画面区的 canvas

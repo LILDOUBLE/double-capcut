@@ -202,6 +202,9 @@ export function clipFromRow(
     curves: parseCurves(row['curves'] as string | null) ?? undefined,
     colorWheels: parseColorWheels(row['color_wheels'] as string | null) ?? undefined,
     lutPath: (row['lut_path'] as string | null) || undefined,
+    highlights: (row['highlights'] as number | null) ?? undefined,
+    shadows: (row['shadows'] as number | null) ?? undefined,
+    fadeAmount: (row['fade_amount'] as number | null) ?? undefined,
     keyframes,
     linkedClipIds: (() => {
       const raw = row['linked_clip_id'] ?? row['linked_clip_ids'];
@@ -471,6 +474,9 @@ export function clipToRow(clip: Clip, timelineId: string): Record<string, unknow
     curves: serializeCurves(clip.curves),
     color_wheels: serializeColorWheels(clip.colorWheels),
     lut_path: clip.lutPath ?? null,
+    highlights: clip.highlights ?? null,
+    shadows: clip.shadows ?? null,
+    fade_amount: clip.fadeAmount ?? null,
   };
 }
 

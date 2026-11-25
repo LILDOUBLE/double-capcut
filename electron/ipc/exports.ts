@@ -11,7 +11,7 @@ import {
 } from '@/lib/editor/sound-effects';
 import { audioFxToFFmpeg } from '@/lib/editor/audio-fx';
 import { volumeKeyframes, volumeExprFromKeys } from '@/lib/editor/audio-keys';
-import { curvesToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
+import { curvesToFFmpeg, highlightsShadowsFadeToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from '@/lib/editor/color-wheels';
 import { planXfadeEdges, buildXfadeGraph } from '@/lib/editor/xfade-plan';
 import { buildMultiTrackGraph, type ExportClipPayload } from '@/lib/editor/multi-track-export';
@@ -65,6 +65,7 @@ interface ExportParams {
     cropTop?: number; cropBottom?: number; cropLeft?: number; cropRight?: number; blur?: number; sharpen?: number;
     colorPreset?: string; curves?: string;
     colorWheels?: string; lutPath?: string;
+    highlights?: number; shadows?: number; fadeAmount?: number;
     flipH?: boolean;
     flipV?: boolean;
     posX?: number;
@@ -400,6 +401,11 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
       // 9I 色轮 Lift/Gamma/Gain（colorlevels + curves 中点）
       for (const wf of colorWheelsToFFmpeg(parseColorWheels(clip.colorWheels))) {
         videoFilters.push(wf);
+      }
+      // 9K 高光/阴影/褪色（真渲染 curves master 点串）
+      {
+        const hsfFilter = highlightsShadowsFadeToFFmpeg(clip.highlights, clip.shadows, clip.fadeAmount);
+        if (hsfFilter) videoFilters.push(hsfFilter);
       }
       // 9I LUT 导入（.cube/.dat/.3dl 真渲染 lut3d）
       {

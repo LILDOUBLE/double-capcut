@@ -70,6 +70,12 @@ export interface Clip {
   colorWheels?: ColorWheels;
   /** LUT 文件绝对路径（9I .cube/.dat/.3dl，导出 lut3d 真渲染；预览近似不渲染） */
   lutPath?: string;
+  /** 高光（9K，-1..1）：调亮部电平，导出 curves 0.75 点 */
+  highlights?: number;
+  /** 阴影（9K，-1..1）：调暗部电平，导出 curves 0.25 点 */
+  shadows?: number;
+  /** 褪色（9K，0..1）：抬黑点做胶片褪色感，导出 curves 0 点 */
+  fadeAmount?: number;
   /** 音频效果链（9B，剪映式）：降噪 / EQ 低中高(dB) / 压缩 / 混响 0..1 */
   denoise?: boolean;
   eqLow?: number;

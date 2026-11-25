@@ -8,7 +8,7 @@
  */
 import { audioFxToFFmpeg } from './audio-fx';
 import { volumeKeyframes, volumeExprFromKeys } from './audio-keys';
-import { curvesToFFmpeg, parseCurves } from './color-grades';
+import { curvesToFFmpeg, highlightsShadowsFadeToFFmpeg, parseCurves } from './color-grades';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from './color-wheels';
 import { planTrackLayout } from './multi-track-plan';
 import { planXfadeEdges, buildXfadeGraph } from './xfade-plan';
@@ -29,6 +29,9 @@ export interface ExportClipPayload {
   fadeOut?: number;
   opacity?: number;
   temperature?: number;
+  highlights?: number;
+  shadows?: number;
+  fadeAmount?: number;
   speedMode?: 'normal' | 'curve';
   voiceMode?: string;
   cutoutMode?: string;
@@ -129,6 +132,9 @@ export function buildClipVisualFilters(
     }
     const curvesFilter = curvesToFFmpeg(parseCurves(clip.curves) ?? undefined);
     if (curvesFilter) videoFilters.push(curvesFilter);
+    // 9K 高光/阴影/褪色（真渲染 curves master 点串）
+    const hsfFilter = highlightsShadowsFadeToFFmpeg(clip.highlights, clip.shadows, clip.fadeAmount);
+    if (hsfFilter) videoFilters.push(hsfFilter);
     for (const wf of colorWheelsToFFmpeg(parseColorWheels(clip.colorWheels))) {
       videoFilters.push(wf);
     }

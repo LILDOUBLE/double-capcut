@@ -12,7 +12,7 @@ import {
 import { clipAnimVisual } from './clip-animation';
 import { findSoundEffect } from './sound-effects';
 import { buildAudioFxChain, audioFxActive, clipAudioFx, type AudioFxChain } from './audio-fx';
-import { curvesActive, curvePreviewFilters } from './color-grades';
+import { curvesActive, curvePreviewFilters, highlightsShadowsFadePreviewFilters } from './color-grades';
 import { colorWheelsActive, colorWheelsToCss } from './color-wheels';
 import type { SoundEffectPreset } from './sound-effects';
 import { toFileUrl } from '@/lib/utils/file-url';
@@ -944,6 +944,13 @@ export class PlaybackEngine {
       if (colorWheelsActive(entry.clip.colorWheels)) {
         const cw = colorWheelsToCss(entry.clip.colorWheels);
         filterBits.push(`brightness(${cw.brightness.toFixed(3)}) contrast(${cw.contrast.toFixed(3)})`);
+      }
+      // 9K 高光/阴影/褪色预览近似（导出为真 curves master）
+      {
+        const hsf = highlightsShadowsFadePreviewFilters(entry.clip.highlights, entry.clip.shadows, entry.clip.fadeAmount);
+        if (hsf.brightness !== 1 || hsf.contrast !== 1) {
+          filterBits.push(`brightness(${hsf.brightness.toFixed(3)}) contrast(${hsf.contrast.toFixed(3)})`);
+        }
       }
       if (tv.filterExtra) filterBits.push(tv.filterExtra);
       if (entry.clip.cutoutMode && entry.clip.cutoutMode !== 'none') {

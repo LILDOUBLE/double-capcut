@@ -110,3 +110,45 @@ export function parseCurves(raw: string | null | undefined): CurvePoints | null 
 export function serializeCurves(curves: CurvePoints | undefined | null): string | null {
   return curvesActive(curves ?? undefined) ? JSON.stringify(curves) : null;
 }
+
+/**
+ * 9K 高光/阴影/褪色 → ffmpeg curves master 点串。
+ * 阴影调 0.25 点、高光调 0.75 点、褪色抬黑点（0 点），单调化防交叉。
+ * 全 0/无效 → null。
+ */
+export function highlightsShadowsFadeToFFmpeg(
+  highlights: number | undefined,
+  shadows: number | undefined,
+  fade: number | undefined,
+): string | null {
+  const h = Math.max(-1, Math.min(1, highlights ?? 0));
+  const sh = Math.max(-1, Math.min(1, shadows ?? 0));
+  const f = Math.max(0, Math.min(1, fade ?? 0));
+  if (h === 0 && sh === 0 && f === 0) return null;
+  // 按序单调化，任何极端组合下曲线不交叉
+  const p0 = f * 0.18;
+  let p25 = Math.min(0.62, Math.max(0.04, 0.25 + sh * 0.2));
+  p25 = Math.max(p25, p0 + 0.02);
+  let p5 = 0.5;
+  p5 = Math.max(p5, p25 + 0.02);
+  let p75 = Math.min(0.96, 0.75 + h * 0.18);
+  p75 = Math.max(p75, p5 + 0.02);
+  return `curves=master='0/${p0.toFixed(3)} 0.25/${p25.toFixed(3)} 0.5/${p5.toFixed(3)} 0.75/${p75.toFixed(3)} 1/1'`;
+}
+
+/**
+ * 9K 高光/阴影/褪色 → CSS filter 预览近似：亮度+对比度乘子。
+ * 阴影≈亮度，高光≈对比度，褪色≈提亮压对比（黑灰感）。
+ */
+export function highlightsShadowsFadePreviewFilters(
+  highlights: number | undefined,
+  shadows: number | undefined,
+  fade: number | undefined,
+): { brightness: number; contrast: number } {
+  const h = Math.max(-1, Math.min(1, highlights ?? 0));
+  const sh = Math.max(-1, Math.min(1, shadows ?? 0));
+  const f = Math.max(0, Math.min(1, fade ?? 0));
+  const brightness = Math.max(0.5, Math.min(1.6, 1 + sh * 0.22 + h * 0.06 + f * 0.1));
+  const contrast = Math.max(0.5, Math.min(1.8, 1 + h * 0.22 - sh * 0.12 - f * 0.25));
+  return { brightness, contrast };
+}
