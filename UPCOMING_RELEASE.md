@@ -1,13 +1,13 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 25, 2026
+> **Last updated:** November 25, 2026 (多轨导出合成)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
 ---
 
-## 色轮 + LUT 导入 **(in progress)**
+## 色轮 + LUT 导入 **(committed)**
 - 调色页新增 Lift/Gamma/Gain 三个 2D 色轮（拖动调 RGB 偏移、双击归零），JSON 存 `clips.color_wheels`
 - 导出真渲染：`colorlevels`（黑/白点）+ `curves` 中点（gamma），ffmpeg 实测滤镜链通过
 - LUT 导入：`.cube/.dat/.3dl` 文件对话框选择，导出 `lut3d=file='…'`（Windows 路径冒号转义）
@@ -73,14 +73,14 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 - 兼容：有时间间隙/旧涟漪重叠存档、无映射类型（fadeToBlack 等单边淡变）自动回退拼接；预览侧仍为 CSS 近似（shader 化列后续）
 - 测试：新增 xfade-plan.test.ts 10 用例；定向 13 files / 202 tests 全绿；tsc 干净
 
-## 第九批 9G：文字轨（独立文字样式） **(in progress)**
+## 第九批 9G：文字轨（独立文字样式） **(committed)**
 - 字幕栏新增「文本」按钮：播放头处一键新建文字片段（剪映「新建文本」），双击改字、拖动/拉边调时间
 - 选中文字浮出样式工具条：字体 5 款、字号、6 预设色+取色器、描边宽/色、加粗/斜体、字距、左中右对齐、顶/中/底位置、半透明底盒、淡入/淡出秒数、卡拉OK唱词色、删除
 - 预览与导出同源：预览按容器高度等比缩放（cqh）实时所见即所得；导出 ASS 每条样式独立成行（对齐 9 宫格/BorderStyle 底盒/\fad 淡变/\1c\2c 唱词色），真 ffmpeg 抽帧验证三种样式位置/颜色/描边/底盒全对
 - 修 bug：数据库读回字幕丢 words/karaoke——重新打开项目后卡拉OK逐字高亮全部失效
 - 测试：新增 subtitle-style.test.ts 13 用例；定向 14 files / 215 tests 全绿；tsc 干净
 
-## 第九批 9I（上）：音量关键帧导出 + NVENC 硬件编码 **(in progress)**
+## 第九批 9I（上）：音量关键帧导出 + NVENC 硬件编码 **(committed)**
 - 音量关键帧导出终于生效：时间轴拉好的音量包络不再只在预览里响，导出走 ffmpeg volume 逐帧表达式（实测 1→0 斜坡 RMS 正确衰减至静音）
 - 导出面板新增「编码器」下拉：自动（有 N 卡优先硬件，失败自动回退 x264）/ NVIDIA NVENC / x264 软件；NVENC 本机实测通过
 - 测试：audio-keys.test.ts 8 用例（迷你表达式解析器真验证分段语义）；定向 15 files / 223 tests 全绿；tsc 干净

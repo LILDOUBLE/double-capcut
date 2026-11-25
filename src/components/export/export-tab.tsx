@@ -14,11 +14,38 @@ export function ExportTab() {
   const activeTimeline = getActiveTimeline(state);
   const exportClips = useMemo(() => {
     const assetsById = new Map(state.assets.map((asset) => [asset.id, asset]));
+    // 轨道归类：视频轨下标（小=底层主轨，与预览 zIndex 层序一致）；视频轨上的联动音频（linkedClipIds）实质是音频片段——它们共享视频 assetId，asset.type 也是 'video'，只能按轨道类型+联动关系判定
+    const videoTrackOrder = new Map<string, number>();
+    activeTimeline.tracks
+      .filter((t) => t.kind === 'video')
+      .forEach((t, i) => videoTrackOrder.set(t.id, i));
+    const audioTrackIds = new Set(
+      activeTimeline.tracks.filter((t) => t.kind === 'audio').map((t) => t.id),
+    );
+    const trackById = new Map(activeTimeline.tracks.map((t) => [t.id, t]));
+    const clipsById = new Map(activeTimeline.clips.map((c) => [c.id, c]));
+    const validAsset = (id: string) => {
+      const a = assetsById.get(id);
+      const ref = a?.fileRef || a?.url;
+      return !!a && !!ref && typeof a.duration === 'number' && a.duration > 0;
+    };
     return activeTimeline.clips.flatMap((clip) => {
       const asset = assetsById.get(clip.assetId);
       const inputPath = asset?.fileRef || asset?.url;
       const duration = clipEffectiveDuration(clip);
       if (!asset || !inputPath || duration <= 0) return [];
+      const track = trackById.get(clip.trackId);
+      // 视频轨隐藏：预览不可见→导出也不出画面（音频轨片段不受 visible 影响）
+      if (track && track.kind === 'video' && track.visible === false) return [];
+      const onVideoTrack = videoTrackOrder.has(clip.trackId);
+      const isLinkedAudio = onVideoTrack && (clip.linkedClipIds?.length ?? 0) > 0;
+      const visualType: 'video' | 'image' | 'audio' =
+        asset.type === 'audio' || !onVideoTrack || isLinkedAudio ? 'audio' : asset.type;
+      // 视频轨视频片段自带声：若存在有效联动音频片段则以其为准，否则回退用视频自带音轨（避免旧项目/断链时间轴导出无声）
+      const hasValidLinkedAudio = (clip.linkedClipIds ?? []).some((lid) => {
+        const lc = clipsById.get(lid);
+        return !!lc && audioTrackIds.has(lc.trackId) && validAsset(lc.assetId);
+      });
       return [{
         id: clip.id,
         inputPath,
@@ -28,7 +55,11 @@ export function ExportTab() {
         speed: clip.speed || 1,
         volume: clip.volume ?? 1,
         keyframes: clip.keyframes,
-        type: asset.type,
+        type: visualType,
+        trackOrder: videoTrackOrder.get(clip.trackId) ?? 0,
+        includeOwnAudio: visualType === 'video' ? !hasValidLinkedAudio : undefined,
+        trackMuted: track?.muted ?? false,
+        trackVolume: track?.volume ?? 1,
         fadeIn: clip.fadeIn ?? 0,
         fadeOut: clip.fadeOut ?? 0,
         opacity: clip.opacity ?? 1,
@@ -59,7 +90,7 @@ export function ExportTab() {
         lutPath: clip.lutPath,
       }];
     });
-  }, [activeTimeline.clips, state.assets]);
+  }, [activeTimeline.clips, activeTimeline.tracks, state.assets]);
   const hasClips = exportClips.length > 0;
   const totalDuration = Math.max(
     activeTimeline.duration,

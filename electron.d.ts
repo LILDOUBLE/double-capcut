@@ -194,6 +194,10 @@ export interface ElectronAPI {
         speed: number;
         volume: number;
         type: 'video' | 'audio' | 'image';
+        trackOrder?: number;
+        includeOwnAudio?: boolean;
+        trackMuted?: boolean;
+        trackVolume?: number;
         fadeIn?: number;
         fadeOut?: number;
         opacity?: number;

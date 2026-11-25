@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { getFfmpegPath } from '../lib/ffmpeg-paths.js';
+import { getFfmpegPath, getFfprobePath } from '../lib/ffmpeg-paths.js';
 import {
   SOUND_EFFECT_PRESETS,
   soundEffectLavfi,
@@ -14,6 +14,9 @@ import { volumeKeyframes, volumeExprFromKeys } from '@/lib/editor/audio-keys';
 import { curvesToFFmpeg, parseCurves } from '@/lib/editor/color-grades';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from '@/lib/editor/color-wheels';
 import { planXfadeEdges, buildXfadeGraph } from '@/lib/editor/xfade-plan';
+import { buildMultiTrackGraph, type ExportClipPayload } from '@/lib/editor/multi-track-export';
+import { planTrackLayout } from '@/lib/editor/multi-track-plan';
+import { probeVideoFrameSize } from '../lib/video-frame-size.js';
 import { buildAssDocument } from '@/lib/editor/subtitle-style';
 import type { SubtitleStyle } from '@/types/timeline';
 
@@ -44,6 +47,8 @@ interface ExportParams {
     speed: number;
     volume: number;
     type: 'video' | 'audio' | 'image';
+    /** 视频轨在轨道数组中的下标（小=底层）；多轨导出合成用 */
+    trackOrder?: number;
     fadeIn?: number;
     fadeOut?: number;
     opacity?: number;
@@ -139,6 +144,116 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
   if (videoClips.length === 0) {
     exportJobs.set(jobId, { ...job, status: 'failed', error: 'No video clips to export' });
     return;
+  }
+
+  // 多视频轨/画中画导出合成：叠加轨 overlay + 主轨空隙黑底 + 音频轨 amix。
+  // 单轨时间轴（无叠加轨、无空隙）走下面原有顺序 concat 路径，行为零变化。
+  {
+    const layout = planTrackLayout(videoClips.map((c, i) => ({
+      id: c.id ?? `__c${i}`, trackOrder: c.trackOrder ?? 0, startTime: c.startTime, duration: c.duration,
+    })));
+    // 新载荷（带 trackOrder）一律走多轨合成路径：主轨 concat 时间定位 + 空隙黑底 + 叠加轨 overlay + 音频轨 amix（旧路径丢 BGM/联动音频双画面）；
+    // 旧载荷（diag/EXPORT_XFADE_FILE，无 trackOrder）仅画中画时走新路径；EXPORT_LEGACY_CONCAT 强制回退对照
+    const orderedPayload = videoClips.every((c) => c.trackOrder !== undefined);
+    const useMultiTrack = orderedPayload
+      ? !process.env.EXPORT_LEGACY_CONCAT
+      : layout.overlayClipIds.length > 0;
+    if (useMultiTrack) {
+      {
+        // 成片画幅：主轨首个视频片段实测尺寸，兜底 1920x1080（均偶数）
+        let canvas = { w: 1920, h: 1080 };
+        const probeTarget = videoClips.find((c) => c.type === 'video') ?? videoClips[0];
+        if (probeTarget) {
+          const size = await probeVideoFrameSize({ ffprobePath: getFfprobePath(), filePath: probeTarget.inputPath });
+          if (size && size.width > 2 && size.height > 2) {
+            canvas = { w: size.width - (size.width % 2), h: size.height - (size.height % 2) };
+          }
+        }
+        const audioOnly = params.clips.filter((c) => c.type === 'audio' && c.inputPath);
+          const sfxClips: Array<{ clip: ExportClipPayload; lavfi: string }> = [];
+          for (const c of videoClips) {
+            const sp = SOUND_EFFECT_PRESETS.find((pp) => pp.id === c.soundEffect);
+            if (sp) sfxClips.push({ clip: c, lavfi: soundEffectLavfi(sp) });
+          }
+          const g = buildMultiTrackGraph(
+            videoClips as ExportClipPayload[], audioOnly as ExportClipPayload[], sfxClips,
+            { fps, presetScale: preset.scale, canvas, transitions: params.transitions },
+          );
+          // 字幕烧录（与单轨路径同款 ASS 相对路径方案）
+          let mtVideoLabel = g.videoLabel;
+          const mtSubs = (params.subtitles ?? []).filter((s) => s.text && s.text.trim() && s.end > s.start);
+          if (mtSubs.length > 0) {
+            const ass = buildAssDocument(mtSubs.map((c) => ({ start: c.start, end: c.end, text: c.text, karaoke: c.karaoke, words: c.words, style: c.style })));
+            const assName = `.cinegen-subs-${jobId}.ass`;
+            fs.writeFileSync(path.join(path.dirname(outputPath), assName), '\ufeff' + ass, 'utf-8');
+            g.filterParts.push(`${mtVideoLabel}subtitles='${assName}'[mtsub]`);
+            mtVideoLabel = '[mtsub]';
+          }
+          const mtArgs: string[] = [];
+          for (const inp of g.inputs) {
+            if (inp.lavfi) { mtArgs.push('-f', 'lavfi', '-i', inp.path); continue; }
+            if (inp.ss > 0) mtArgs.push('-ss', String(inp.ss));
+            mtArgs.push('-t', String(inp.t));
+            mtArgs.push('-i', inp.path);
+          }
+          mtArgs.push('-filter_complex', g.filterParts.join(';'));
+          mtArgs.push('-map', mtVideoLabel, '-map', g.audioLabel);
+          mtArgs.push('-c:a', 'aac', '-b:a', '192k');
+          const mtEncOrder: Array<'h264_nvenc' | 'libx264'> =
+            params.encoder === 'x264' ? ['libx264'] : ['h264_nvenc', 'libx264'];
+          const mtTotal = Math.max(g.totalDuration, 0.001);
+          const runMt = (encIdx: number): Promise<void> => new Promise<void>((resolve, reject) => {
+            const enc = mtEncOrder[encIdx] ?? 'libx264';
+            const encArgs = enc === 'h264_nvenc'
+              ? ['-c:v', 'h264_nvenc', '-preset', 'p5', '-rc', 'vbr', '-cq', String(preset.crf), '-b:v', '0']
+              : ['-c:v', 'libx264', '-crf', String(preset.crf), '-preset', 'fast'];
+            const proc = spawn(ffmpegPath, [...mtArgs, ...encArgs, '-y', outputPath], { cwd: path.dirname(outputPath) });
+            activeProcesses.set(jobId, proc);
+            let mtErr = '';
+            proc.stderr?.on('data', (data: Buffer) => {
+              mtErr += data.toString();
+              const lines = mtErr.split('\r');
+              const lastLine = lines[lines.length - 1] || lines[lines.length - 2];
+              if (lastLine) {
+                const progress = parseTimeProgress(lastLine, mtTotal);
+                if (progress !== null) {
+                  const updated = exportJobs.get(jobId);
+                  if (updated) {
+                    exportJobs.set(jobId, { ...updated, progress });
+                    broadcastProgress(jobId, progress);
+                  }
+                }
+              }
+              if (mtErr.length > 2048) mtErr = mtErr.slice(-1024);
+            });
+            proc.on('close', (code) => {
+              activeProcesses.delete(jobId);
+              const cur = exportJobs.get(jobId);
+              if (!cur) { resolve(); return; }
+              if (code === 0) {
+                let fileSize: number | undefined;
+                try { fileSize = fs.statSync(outputPath).size; } catch { /* optional */ }
+                exportJobs.set(jobId, { ...cur, status: 'complete', progress: 100, outputUrl: outputPath, fileSize, completedAt: new Date().toISOString() });
+              } else if (enc === 'h264_nvenc' && encIdx + 1 < mtEncOrder.length && /nvenc|cuda|gpu/i.test(mtErr)) {
+                mtErr = '';
+                runMt(encIdx + 1).then(resolve, reject);
+                return;
+              } else {
+                exportJobs.set(jobId, { ...cur, status: 'failed', error: `ffmpeg exited with code ${code}` });
+              }
+              resolve();
+            });
+            proc.on('error', (err) => {
+              activeProcesses.delete(jobId);
+              const errJob = exportJobs.get(jobId);
+              if (errJob) exportJobs.set(jobId, { ...errJob, status: 'failed', error: err.message });
+              reject(err);
+            });
+          });
+          void runMt(0);
+          return;
+      }
+    }
   }
 
   // 9F：交界转场 → ffmpeg xfade 真渲染。冻结补长 + 链式 xfade，组输出时长守恒
