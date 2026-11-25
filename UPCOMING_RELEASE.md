@@ -133,9 +133,9 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
-### 9U 字幕出场动画 **（in progress）**
+### 9U 字幕出场动画 **（committed）**
 - 字幕样式条新增「出场」下拉：8 款退场动画（渐出/左滑出/右滑出/上飘出/下坠出/放大出/缩小出/旋转出），cue 结束前 0.4s 播放
-- 预览按剩余时间确定性计算，与入场动画可共存；导出 ASS 行尾 \move/	/ad 真渲染；与「淡出秒数」同设时出场动画优先
+- 预览按剩余时间确定性计算，与入场动画可共存；导出 ASS 行尾 \move/\t/\fad 真渲染；与「淡出秒数」同设时出场动画优先
 - 修复：「渐」渐变字按钮关闭后再点无法重新开启
 
 ### 9T 花字样式库 **（committed）**
