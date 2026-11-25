@@ -21,6 +21,7 @@ import { planTrackLayout } from '@/lib/editor/multi-track-plan';
 import { probeVideoFrameSize } from '../lib/video-frame-size.js';
 import { buildAssDocument } from '@/lib/editor/subtitle-style';
 import { vidstabDetectFilter, vidstabTransformFilter, stabTrfName, type StabilizeJob } from '@/lib/editor/stabilize';
+import { maskToFFmpeg } from '@/lib/editor/mask-export';
 import { frameInterpolationActive, minterpolateFilter } from '@/lib/editor/frame-interp';
 import type { SubtitleStyle } from '@/types/timeline';
 
@@ -79,6 +80,9 @@ interface ExportParams {
     rotateX?: number;
     rotateY?: number;rotateX?: number;
     stabilize?: 0 | 1 | 2;
+    maskType?: string;
+    maskFeather?: number;
+    maskInvert?: boolean;
     frameInterpolation?: 0 | 1 | 2;
     animIn?: string;
     animOut?: string;
@@ -417,6 +421,12 @@ async function renderWithFfmpeg(jobId: string, params: ExportParams): Promise<vo
     }
     // 9O 防抖：第二遍 transform（trf 由 runFfmpegPass detect 预扫描生成；detect 失败的片段在预扫描里已跳过注册）
     if (stabTrfNames[i]) videoFilters.push(vidstabTransformFilter(stabTrfNames[i]!, stabLevels[i]!));
+    // 9R 蒙版真渲染（legacy 单轨路径；新载荷一律走多轨合成）
+    {
+      const featherKeys = clip.keyframes.filter((k) => k.property === 'maskFeather');
+      const feather = featherKeys.length > 0 ? featherKeys[Math.floor(featherKeys.length / 2)]!.value : (clip.maskFeather ?? 0);
+      videoFilters.push(...maskToFFmpeg(clip.maskType, feather, clip.maskInvert));
+    }
 
     // Scale for draft preset
     if (preset.scale !== 1) {

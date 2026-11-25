@@ -1,7 +1,7 @@
 # Upcoming Release — Feature Changelog
 
 > **Status:** Draft — update this file as work continues, then copy into a GitHub Release when you ship.  
-> **Last updated:** November 26, 2026 (9Q 导出侧自动闪避)
+> **Last updated:** November 26, 2026 (9R 蒙版导出真渲染)
 
 Use this document to announce what’s new in the next CineGen update. Items marked **(committed)** are already on `main`; items marked **(in progress)** include local/uncommitted work from the current session.
 
@@ -132,6 +132,12 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 ---
 
 ## New Features
+
+### 9R 蒙版导出真渲染 **(in progress)**
+- 片段「蒙版」此前只在预览生效，导出成片丢失遮罩；现在导出 ffmpeg 链用 geq 逐像素乘遮罩函数真渲染。
+- 6 种形状全部支持：圆形 / 线性 / 镜面 / 矩形 / 心形 / 星形，含羽化与反选；羽化边缘为平滑渐变。
+- 画中画（叠加轨）蒙版外区域真透明，透出主轨画面；主轨自身蒙版外区域变黑（与预览黑底一致）。
+- 蒙版羽化关键帧在导出取片段中点值（近似）。
 
 ### 9Q 自动闪避（Ducking）导出真渲染 **(committed)**
 - 此前「闪/话」闪避只在预览生效，导出成片不压低；现在导出对齐预览：开启「闪」的轨上所有片段，在「话」轨有声期间自动压低到 30%（250ms 梯形斜坡）

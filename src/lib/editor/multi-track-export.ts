@@ -14,6 +14,7 @@ import { hasPerspective3d, perspective3dFilterExpr } from './perspective3d';
 import { vidstabTransformFilter, vidstabDetectFilter, stabTrfName, type StabilizeJob } from './stabilize';
 import { frameInterpolationActive, minterpolateFilter } from './frame-interp';
 import { duckWindowsForClip, duckEnvelopeExpr, type DuckWindow } from './ducking-export';
+import { maskToFFmpeg } from './mask-export';
 import { colorWheelsToFFmpeg, parseColorWheels, lutToFFmpeg } from './color-wheels';
 import { planTrackLayout } from './multi-track-plan';
 import { planXfadeEdges, buildXfadeGraph } from './xfade-plan';
@@ -50,6 +51,10 @@ export interface ExportClipPayload {
   /** 9O 防抖强度：1=推荐 2=最稳（导出 vidstab 双遍；trf 文件由 IPC 层预扫描生成） */
   stabilize?: 0 | 1 | 2;
   frameInterpolation?: 0 | 1 | 2;
+  /** 9R 蒙版（导出真渲染 geq 乘遮罩；预览=CSS 近似同源语义） */
+  maskType?: string;
+  maskFeather?: number;
+  maskInvert?: boolean;
   /** 9Q 该片段所在轨开启自动闪避（音乐轨） */
   trackDucking?: boolean;
   /** 9Q 该片段所在轨是对话避让目标 */
@@ -92,6 +97,14 @@ export function buildClipVisualFilters(
   if (speed !== 1) videoFilters.push(`setpts=${(1 / speed).toFixed(4)}*PTS`);
   // 9O 防抖：transform 紧跟 setpts（源像素上稳定，再走缩放/旋转等几何；trf 由第一遍 detect 生成）
   if (opts.stabTrf) videoFilters.push(vidstabTransformFilter(opts.stabTrf, opts.stabLevel ?? 1));
+  // 9R 蒙版真渲染：遮罩函数乘 RGB(+alpha)。放在几何之前（CSS 语义：mask 作用元素盒，transform 连遮罩一起变换）。
+  {
+    const featherKeys = (clip.keyframes ?? []).filter((k) => k.property === 'maskFeather');
+    const feather = featherKeys.length > 0
+      ? featherKeys[Math.floor(featherKeys.length / 2)]!.value
+      : (clip.maskFeather ?? 0);
+    videoFilters.push(...maskToFFmpeg(clip.maskType, feather, clip.maskInvert, { alpha: !!alphaOpacity }));
+  }
   if (presetScale !== 1) videoFilters.push(`scale=iw*${presetScale.toFixed(4)}:ih*${presetScale.toFixed(4)}`);
   if (clip.flipH) videoFilters.push('hflip');
   if (clip.flipV) videoFilters.push('vflip');

@@ -20,7 +20,8 @@
 - ✅ 关键帧：不透明度、音量、位置X/Y、缩放、旋转 + 菱形按钮 + 列表 + 删除
 - ✅ 入场 16 / 出场 12 动画
 - ✅ 缓动曲线（easing.ts 20+ 曲线中文标签，剪映语义挂"到达段"，检查器关键帧列表下拉选择，插值/DB/导出全链路）
-- ✅ 蒙版/调色属性关键帧（9L：亮度/对比度/饱和度/色温/蒙版羽化加 ◆；关键帧加在播放头位置（剪映手感，全属性统一）；预览 interpolateProperty 逐帧插值；导出 eq 表达式 eval=frame 逐帧真渲染（ffmpeg signalstats 实测 YAVG 随时间递增），色温 colorbalance 不支持表达式取片段中点插值常量；调色 tab 关键帧列表可见可删；蒙版羽化导出暂无真渲染（导出本无蒙版滤镜，既有缺口不变））
+- ✅ 蒙版/调色属性关键帧（9L：亮度/对比度/饱和度/色温/蒙版羽化加 ◆；关键帧加在播放头位置（剪映手感，全属性统一）；预览 interpolateProperty 逐帧插值；导出 eq 表达式 eval=frame 逐帧真渲染（ffmpeg signalstats 实测 YAVG 随时间递增），色温 colorbalance 不支持表达式取片段中点插值常量；调色 tab 关键帧列表可见可删；蒙版羽化关键帧导出取中点近似））
+- ✅ 蒙版导出真渲染（9R：mask-export.ts 把 6 种遮罩翻译成 ffmpeg geq 表达式——circle/heart/star 用 hypot/极坐标、linear/mirror/rectangle 用坡道 clip；羽化=遮罩线性带宽、反选=gte/1-坡；放在几何滤镜之前（CSS 语义 mask 作用元素盒）；叠加轨 format=gbrap 连 alpha 一起乘→画中画真透明，主轨外区乘成黑=预览黑底观感；maskFeather 关键帧导出取中点。geq 当前平面采样函数是 p() 不是 a()，ffmpeg 实测）)
 
 ## 画面效果
 - ✅ 亮度/对比度/饱和度/色温、混合模式、蒙版（形状+羽化+反转）、色度抠像
