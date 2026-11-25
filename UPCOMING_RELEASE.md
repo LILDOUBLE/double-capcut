@@ -133,6 +133,10 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
+### 9W 智能一键成片 **（in progress）**
+- 素材池右键新增「一键成片」：多选素材按池内顺序自动编辑成新时间线——视频/图片串主轨（图片 3s）、独立音频铺 A 轨、交界自动 0.5s 溶解（剪映半长钳制、不移动片段）
+- 时长未知素材自动探测补齐；剪映「一键成片」本地近似，零外部依赖
+
 ### 9V 智能去气口 **（committed）**
 - 工具栏新增剪刀按钮：ffmpeg silencedetect 检测长静音，自动切开→删除→澜漪闭合（剪映「智能剪口播」本地近似，零外部依赖）
 - 切点保护 0.12s 防切字；字幕与词级时间戳同步平移；悬空转场自动清理；同素材多片段只检测一次

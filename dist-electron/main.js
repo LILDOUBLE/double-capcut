@@ -1,4 +1,4 @@
-import "./main-BSryyQ4N.js";
+import "./main-Dg94-Ztn.js";
 import "electron";
 import "node:fs/promises";
 import "node:fs";

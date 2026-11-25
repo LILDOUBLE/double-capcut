@@ -37,6 +37,7 @@ import { toFileUrl } from '@/lib/utils/file-url';
 import { isMediaDebugEnabled, mediaDebug, mediaDebugError } from '@/lib/debug/media-debug';
 import type { Asset } from '@/types/project';
 import { directorPoolRelabel } from '@/lib/director/folders';
+import { autoComposeTimeline } from '@/lib/editor/auto-compose';
 import type { Clip, ToolType, TrackKind, Keyframe, TimelineMarker, TransitionType } from '@/types/timeline';
 
 const PROXY_MODE_STORAGE_KEY = 'cinegen_proxy_mode';
@@ -536,6 +537,49 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
     const count = state.timelines.length + 1;
     const newTimeline = createDefaultTimeline(`Timeline ${count}`);
     dispatch({ type: 'ADD_TIMELINE', timeline: newTimeline });
+  }, [dispatch, state.timelines.length]);
+
+  // 9W 一键成片：素材池多选 → 补齐时长 → 自动排成新时间线并打开
+  const handleAutoCompose = useCallback((poolOrder: Asset[]) => {
+    const needProbe = poolOrder.filter(
+      (a) => (a.type === 'video' || a.type === 'audio') && !(typeof a.duration === 'number' && a.duration > 0),
+    );
+    const doBuild = (durations: Map<string, number>) => {
+      const merged = poolOrder.map((a) => {
+        const d = durations.get(a.id);
+        return d ? { ...a, duration: d } : a;
+      });
+      const count = state.timelines.length + 1;
+      const tl = autoComposeTimeline(`一键成片 ${count}`, merged);
+      if (!tl) {
+        window.alert('没有可成片的素材（视频/图片/音频时长未知）');
+        return;
+      }
+      dispatch({ type: 'ADD_TIMELINE', timeline: tl });
+    };
+    if (needProbe.length === 0) { doBuild(new Map()); return; }
+    // 并行探测缺失时长（HTML media 元素），失败的素材在 planAutoCompose 里被跳过
+    let remaining = needProbe.length;
+    const durations = new Map<string, number>();
+    let settled = 0;
+    const maybeFinish = () => {
+      settled += 1;
+      if (settled >= remaining) doBuild(durations);
+    };
+    for (const a of needProbe) {
+      const source = toFileUrl(a.fileRef || a.url);
+      if (!source) { maybeFinish(); continue; }
+      const el = a.type === 'video' ? document.createElement('video') : new Audio();
+      el.preload = 'metadata';
+      el.src = source;
+      const done = (d?: number) => {
+        if (typeof d === 'number' && Number.isFinite(d) && d > 0) durations.set(a.id, d);
+        maybeFinish();
+      };
+      el.addEventListener('loadedmetadata', () => done(el.duration), { once: true });
+      el.addEventListener('error', () => done(), { once: true });
+      el.load();
+    }
   }, [dispatch, state.timelines.length]);
 
   const handleRenameTimeline = useCallback((id: string, name: string) => {
@@ -1069,6 +1113,7 @@ export function EditTab({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpReq
         projectId={projectId}
         onAddAsset={(asset) => dispatch({ type: 'ADD_ASSET', asset })}
         onAddTimeline={(timeline) => dispatch({ type: 'ADD_TIMELINE', timeline })}
+        onAutoCompose={handleAutoCompose}
       />
       <ResizeHandle
         direction="horizontal"

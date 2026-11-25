@@ -65,6 +65,8 @@ interface LeftPanelProps {
   projectId?: string;
   onAddAsset?: (asset: Asset) => void;
   onAddTimeline?: (timeline: Timeline) => void;
+  /** 9W 一键成片：按传入素材顺序自动排成新时间线 */
+  onAutoCompose?: (poolOrder: Asset[]) => void;
 }
 
 /* ============================================
@@ -248,6 +250,7 @@ export function LeftPanel({
   projectId,
   onAddAsset,
   onAddTimeline,
+  onAutoCompose,
 }: LeftPanelProps) {
   // --- State ---
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -1736,6 +1739,25 @@ export function LeftPanel({
                   </button>
                 </>
               )}
+              {onAutoCompose && (() => {
+                // 9W 一键成片：右键素材在选中集中且多选 → 用选中集；否则单个右键素材
+                const ctxAsset = assets.find((a) => a.id === contextMenu.id);
+                const useSelection = !!ctxAsset && selectedAssets.has(ctxAsset.id) && selectedAssets.size > 1;
+                const composePool = useSelection
+                  ? visibleAssets.filter((a) => selectedAssets.has(a.id) && (a.type === 'video' || a.type === 'audio' || a.type === 'image'))
+                  : ctxAsset && (ctxAsset.type === 'video' || ctxAsset.type === 'audio' || ctxAsset.type === 'image')
+                    ? [ctxAsset]
+                    : [];
+                if (composePool.length === 0) return null;
+                return (
+                  <button className="mp__ctx-item" onClick={() => {
+                    onAutoCompose(composePool);
+                    closeContextMenu();
+                  }}>
+                    {composePool.length > 1 ? `一键成片（${composePool.length} 个素材）` : '一键成片'}
+                  </button>
+                );
+              })()}
               <div className="mp__ctx-divider" />
               <button className="mp__ctx-item mp__ctx-item--danger" onClick={() => {
                 const idsToDelete = selectedAssets.has(contextMenu.id!) && selectedAssets.size > 1
