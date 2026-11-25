@@ -133,7 +133,7 @@ Use this document to announce what’s new in the next CineGen update. Items mar
 
 ## New Features
 
-### 9P 智能补帧 **(in progress)**
+### 9P 智能补帧 **(committed)**
 - 检查器·画面页新增「智能补帧（慢放导出时生效）」三档（关闭/标准/丝滑），对标剪映变速「优」/丝滑慢动作；仅视频片段显示
 - 导出插帧走 ffmpeg minterpolate：标准=`mi_mode=blend`（混合补帧，快）；丝滑=`mi_mode=mci + aobmc/bidir/vsbmc`（块运动估计真生成中间帧，导出明显变慢）
 - 仅慢放（speed<1）时生效——匀速/加速无补帧收益（与剪映一致）；插在变速 setpts/几何链之后直接补到时间线输出帧率
