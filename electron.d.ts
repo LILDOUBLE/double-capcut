@@ -3,6 +3,7 @@ import type { ExportJob } from './src/types/export';
 import type { SubtitleStyle } from './src/types/timeline';
 import type { TranscriptSegment } from './src/types/workflow';
 import type { ElementsLibrary } from './src/types/elements';
+import type { ConcatAutomationListing, ConcatCallResult, ConcatEnsureResult, ConcatRpcEventWire, ConcatStatus } from './src/types/concat';
 import type {
   Ltx25GpuProfile,
   RunpodSessionImageInput,
@@ -820,6 +821,14 @@ export interface ElectronAPI {
       }>;
     }) => void;
     destroySurface: (surfaceId: string) => void;
+  };
+  concat: {
+    status: () => Promise<ConcatStatus>;
+    ensure: () => Promise<ConcatEnsureResult>;
+    call: (method: string, params?: unknown) => Promise<ConcatCallResult>;
+    launch: () => Promise<{ ok: boolean; error?: string }>;
+    stop: () => Promise<{ ok: boolean }>;
+    onEvent: (cb: (e: ConcatRpcEventWire) => void) => () => void;
   };
 }
 

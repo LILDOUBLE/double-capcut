@@ -21,7 +21,7 @@ import { WorkspaceLoadingState } from './workspace-loading-state';
 import { useCloudAuthRecovery } from './use-cloud-auth-recovery';
 import { ElementsTab } from '@/components/elements/elements-tab';
 import { CreateTab } from '@/components/create/create-tab';
-import { EditTab } from '@/components/edit/edit-tab';
+import { EditEngineHost } from '@/components/edit/engine-switch';
 import { LLMTab } from '@/components/llm/llm-tab';
 import { notifyCopilotResponseReady } from '@/lib/llm/copilot-notifications';
 import { attachElementMentionToGraph } from '@/lib/llm/prompt-elements';
@@ -1485,7 +1485,7 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
             {state.activeTab === 'elements' && <ElementsTab />}
             {state.activeTab === 'create' && <CreateTab />}
             {directorMounted.current && <div hidden={state.activeTab !== 'director'} style={state.activeTab === 'director' ? { display: 'contents' } : undefined}><DirectorTab /></div>}
-            {state.activeTab === 'edit' && <EditTab llmJumpRequest={llmJumpRequest} />}
+            {state.activeTab === 'edit' && <EditEngineHost llmJumpRequest={llmJumpRequest} />}
             <div className={`workspace-tab-panel${state.activeTab === 'llm' ? ' workspace-tab-panel--active' : ''}`}>
               <LLMTab
                 projectId={projectId}

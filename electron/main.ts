@@ -14,6 +14,7 @@ import {
   recoverManagedWindowsFromSleep,
 } from './window.js';
 import { registerProjectHandlers } from './ipc/project.js';
+import { registerConcatHandlers, stopConcatClient } from './ipc/concat.js';
 import { registerMcpBridge, stopMcpBridge } from './ipc/mcp-bridge.js';
 import { registerWorkflowHandlers } from './ipc/workflows.js';
 import { registerHiggsfieldHandlers } from './ipc/higgsfield.js';
@@ -422,6 +423,7 @@ app.whenReady().then(async () => {
 
   // Register all IPC handlers
   registerProjectHandlers();
+  registerConcatHandlers();
   registerMcpBridge(() => mainWindow);
   registerClaudeMcp();
   registerWorkflowHandlers();
@@ -553,7 +555,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', () => {
-  stopMcpBridge();
+  stopConcatClient();
+    stopMcpBridge();
   if (wakeRecoveryTimer) {
     clearTimeout(wakeRecoveryTimer);
     wakeRecoveryTimer = null;
