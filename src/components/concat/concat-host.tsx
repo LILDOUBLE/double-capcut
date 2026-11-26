@@ -1,131 +1,119 @@
-// 内嵌 Concat 引擎的剪辑页宿主：状态面板 + 引擎操作 + 契约演示。
-// 注意：真正的剪辑窗口是 Concat 原生窗口（GPU 合成器），这里是它的控制面板；
-// 未来把原生窗口嵌入 Electron 客户区（Window Reparent 试验 #30）后可做到"看不见边界"。
+// 内嵌 Concat 引擎的剪辑页宿主：Concat 原生窗口直接挂进本页矩形，
+// 顶部 30px 控制条是 DOM（在 Concat 矩形之外，不会被 GPU 表面盖住）。
+// 离开本页/切引擎/退出应用时 detach，Concat 还原为独立窗口。
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { ConcatStatus } from '@/types/concat';
 import { setEditorEngine } from '@/lib/editor-engine';
 
-const card: React.CSSProperties = {
+type Phase = 'starting' | 'embedded' | 'detached' | 'error';
+
+const overlayCard: React.CSSProperties = {
   border: '1px solid var(--border, #2a2a2e)',
-  borderRadius: 10,
-  padding: '14px 16px',
+  borderRadius: 12,
+  padding: '18px 22px',
   background: 'var(--card, #18181b)',
+  boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
+  maxWidth: 420,
 };
-const btn: React.CSSProperties = {
+const pillBtn: React.CSSProperties = {
   border: '1px solid var(--border, #2a2a2e)',
-  borderRadius: 8,
-  padding: '6px 12px',
-  background: 'var(--background, #101013)',
+  borderRadius: 6,
+  padding: '2px 8px',
+  background: 'transparent',
   color: 'inherit',
   cursor: 'pointer',
-  fontSize: 13,
+  fontSize: 12,
 };
-const btnPrimary: React.CSSProperties = { ...btn, background: 'var(--accent, #0568fd)', color: '#fff', borderColor: 'transparent' };
-
-function Row({ label, value, ok }: { label: string; value: string; ok?: boolean | null }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '4px 0', fontSize: 13 }}>
-      <span style={{ opacity: 0.7 }}>{label}</span>
-      <span style={{ color: ok === true ? '#4ade80' : ok === false ? '#f87171' : undefined }}>{value}</span>
-    </div>
-  );
-}
 
 export function ConcatHost() {
-  const [status, setStatus] = useState<ConcatStatus | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [log, setLog] = useState<string[]>([]);
-  const logRef = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [phase, setPhase] = useState<Phase>('starting');
+  const [message, setMessage] = useState('正在启动剪辑引擎…');
+  const [version, setVersion] = useState<string | null>(null);
 
-  const pushLog = useCallback((line: string) => {
-    setLog((prev) => [...prev.slice(-59), `${new Date().toLocaleTimeString()} ${line}`]);
+  const getRect = useCallback(() => {
+    const el = boxRef.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
   }, []);
 
-  const refresh = useCallback(async () => {
-    const s = await window.electronAPI?.concat?.status();
-    setStatus(s ?? null);
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const off = window.electronAPI?.concat?.onEvent((e) => {
-      pushLog(`事件 ${e.method}${e.params ? ' ' + JSON.stringify(e.params).slice(0, 80) : ''}`);
-    });
-    return () => off?.();
-  }, [refresh, pushLog]);
-
-  useEffect(() => {
-    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [log]);
-
-  const ensure = useCallback(async () => {
-    setBusy('ensure');
-    pushLog('确保引擎就绪（会自动启用简体中文 locale 与自动化服务器）…');
-    const r = await window.electronAPI!.concat.ensure();
-    pushLog(r.ok ? `已连接 ${r.address} · Concat ${r.concat}` : `失败：${r.error}`);
-    setBusy(null);
-    void refresh();
-  }, [pushLog, refresh]);
-
-  const stop = useCallback(async () => {
-    setBusy('stop');
-    await window.electronAPI!.concat.stop();
-    pushLog('引擎已停止');
-    setBusy(null);
-    void refresh();
-  }, [pushLog, refresh]);
-
-  const callDemo = useCallback(async (method: string) => {
-    setBusy(method);
-    const r = await window.electronAPI!.concat.call(method, {});
-    if (r.ok) {
-      const text = JSON.stringify(r.result);
-      pushLog(`${method} → ${text.length > 140 ? text.slice(0, 140) + '…' : text}`);
-    } else {
-      pushLog(`${method} 失败：${r.error}`);
+  const start = useCallback(async () => {
+    setPhase('starting');
+    setMessage('正在启动剪辑引擎…');
+    const api = window.electronAPI?.concat;
+    if (!api) { setPhase('error'); setMessage('electronAPI.concat 缺失（preload 未注入？）'); return; }
+    const en = await api.ensure();
+    if (!en.ok) { setPhase('error'); setMessage(en.error ?? '引擎启动失败'); return; }
+    setVersion(en.concat ?? null);
+    setMessage('正在把剪辑窗口嵌入…');
+    for (let i = 0; i < 20; i++) {
+      const rect = getRect();
+      if (rect && rect.width > 60 && rect.height > 60) {
+        const r = await api.embed(rect);
+        if (r.ok) { setPhase('embedded'); return; }
+      }
+      await new Promise((res) => setTimeout(res, 1000));
     }
-    setBusy(null);
-  }, [pushLog]);
+    setPhase('error');
+    setMessage('Concat 窗口一直没出现（引擎设置里是否开着自动化服务器？）');
+  }, [getRect]);
 
-  if (!status) return null;
+  useEffect(() => {
+    void start();
+    return () => { void window.electronAPI?.concat?.detach(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'embedded') return;
+    let raf = 0;
+    const push = () => {
+      const rect = getRect();
+      if (rect) void window.electronAPI?.concat?.setBounds(rect);
+    };
+    const throttled = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(push);
+    };
+    const ro = new ResizeObserver(throttled);
+    if (boxRef.current) ro.observe(boxRef.current);
+    window.addEventListener('resize', throttled);
+    push();
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener('resize', throttled);
+    };
+  }, [phase, getRect]);
 
   return (
-    <div style={{ height: '100%', overflow: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0, fontSize: 17 }}>剪辑引擎 · Concat</h2>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button style={btn} onClick={() => { setEditorEngine('legacy'); window.location.reload(); }}>切到旧编辑器</button>
-          <button style={btn} onClick={() => void refresh()} disabled={busy !== null}>刷新状态</button>
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', background: 'var(--background, #0b0b0d)' }}>
+      {phase === 'embedded' && (
+        <div style={{ flex: '0 0 30px', display: 'flex', gap: 10, alignItems: 'center', padding: '0 12px', fontSize: 12, borderBottom: '1px solid var(--border, #2a2a2e)', background: 'var(--card, #131316)' }}>
+          <span style={{ width: 7, height: 7, borderRadius: 999, background: '#4ade80', display: 'inline-block' }} />
+          <span>剪辑引擎{version ? ` ${version}` : ''} · 已内嵌</span>
+          <span style={{ flex: 1 }} />
+          <button style={pillBtn} onClick={() => void start()}>重连</button>
+          <button style={pillBtn} onClick={() => { void window.electronAPI?.concat?.detach(); setPhase('detached'); setMessage('可用「重新嵌入」再收回来。'); }}>弹出为独立窗口</button>
+          <button style={pillBtn} onClick={() => { void window.electronAPI?.concat?.detach(); setEditorEngine('legacy'); window.location.reload(); }}>旧编辑器</button>
         </div>
-      </div>
-
-      <div style={card}>
-        <Row label="安装" ok={status.installed} value={status.installed ? status.exePath ?? '' : '未找到 concat.exe'} />
-        <Row label="引擎进程" ok={status.running} value={status.running ? `运行中 (pid ${status.pids.join(', ')})` : '未运行'} />
-        <Row label="自动化服务器" ok={status.connected} value={status.connected ? `已连接 ${status.automation?.address ?? ''}` : status.automation ? `待连接 ${status.automation.address}` : '未就绪（automation.json 缺失）'} />
-        <Row label="版本" value={status.version ? `Concat ${status.version} · API ${status.apiVersion ?? '?'}` : '—'} />
-        <Row label="界面语言" value="简体中文（zh-Hans，1102/1102 键全量，随官方升级零补丁）" ok={status.connected} />
-        <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button style={btnPrimary} onClick={() => void ensure()} disabled={busy !== null}>
-            {busy === 'ensure' ? '连接中…' : '启动 / 连接引擎'}
-          </button>
-          <button style={btn} onClick={() => void stop()} disabled={busy !== null}>停止引擎</button>
-          <button style={btn} onClick={() => void callDemo('project.list')} disabled={busy !== null || !status.connected}>
-            {busy === 'project.list' ? '调用中…' : '测试调用 project.list'}
-          </button>
-          <button style={btn} onClick={() => void callDemo('catalogue.list')} disabled={busy !== null || !status.connected}>
-            {busy === 'catalogue.list' ? '调用中…' : '测试调用 catalogue.list'}
-          </button>
+      )}
+      <div ref={boxRef} style={{ flex: 1, position: 'relative', minHeight: 0 }} />
+      {phase !== 'embedded' && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}>
+          <div style={overlayCard}>
+            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>
+              {phase === 'error' ? '剪辑引擎未就绪' : phase === 'detached' ? '剪辑窗口已弹出' : '正在启动剪辑引擎…'}
+            </div>
+            <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 12 }}>{message}</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button style={pillBtn} onClick={() => void start()}>{phase === 'detached' ? '重新嵌入' : '重试'}</button>
+              <button style={pillBtn} onClick={() => { setEditorEngine('legacy'); window.location.reload(); }}>切到旧编辑器</button>
+            </div>
+          </div>
         </div>
-      </div>
-
-      <div style={{ ...card, flex: 1, minHeight: 160 }}>
-        <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 8 }}>调用与事件日志</div>
-        <div ref={logRef} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12, lineHeight: 1.7, maxHeight: '40vh', overflow: 'auto' }}>
-          {log.length === 0 ? <div style={{ opacity: 0.5 }}>（空）点击「启动 / 连接引擎」开始。</div> : log.map((line, i) => <div key={i}>{line}</div>)}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

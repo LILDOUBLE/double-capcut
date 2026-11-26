@@ -2,11 +2,15 @@
 // 防腐层 · IPC 边界：渲染进程只看到端口 API，不直接碰 Concat 的方言。
 // 引擎选择遵循 Branch by Abstraction：剪辑页渲染哪个编辑器由 editor-engine 开关决定。
 import { BrowserWindow, ipcMain } from 'electron';
+import type { EmbedRect } from '../concat/concat-hwnd.js';
+import { concatDetach, concatEmbed, concatIsEmbedded, concatSetBounds } from '../concat/concat-hwnd.js';
 import {
+  clearStaleAutomation,
   concatEngineStatus,
   ensureZhAutomationSettings,
   findConcatExe,
   launchConcat,
+  listRunningPids,
   readAutomation,
   stopConcat,
 } from '../concat/concat-manager.js';
@@ -36,12 +40,12 @@ async function tryConnect(): Promise<ConcatRpcClient | null> {
   }
 }
 
-export function registerConcatHandlers(): void {
+export function registerConcatHandlers(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('concat:status', async () => {
     const base = await concatEngineStatus();
     const connected = client?.connected ?? false;
     // 版本以 automation.json 为准（窗口服务写出，随构建走）
-    return { ...base, connected, version: base.automation?.concat ?? null, apiVersion: base.automation?.apiVersion ?? null };
+    return { ...base, connected, embedded: concatIsEmbedded(), version: base.automation?.concat ?? null, apiVersion: base.automation?.apiVersion ?? null };
   });
 
   // 保证配置（简体中文 + 自动化服务器）→ 必要时启动 → 等待 automation.json → 连接。
@@ -53,36 +57,41 @@ export function registerConcatHandlers(): void {
     const base = await concatEngineStatus();
     let launched = false;
     if (!base.running) {
+      clearStaleAutomation(); // 上次强杀会留下陈旧 automation.json
       const r = launchConcat();
       if (!r.ok) return { ok: false, error: r.error };
       launched = true;
     } else if (patched) {
       // 配置改过而引擎已在跑：重启一次才能生效（locale/server 只在启动时读）
+      concatDetach();
       await stopConcat();
+      clearStaleAutomation();
       await new Promise((r) => setTimeout(r, 1200));
       launchConcat();
       launched = true;
     }
-    // 等 automation.json 出现（服务开启后由窗口写出），最多 25 秒
+    // 轮询直到连上活着的服务器（automation.json 出现 + pid 存活 + TCP auth 通过），最多 25 秒
     const deadline = Date.now() + 25_000;
-    let listing = readAutomation();
-    while (!listing && Date.now() < deadline) {
+    for (;;) {
+      const listing = readAutomation();
+      if (listing) {
+        const pids = await listRunningPids();
+        if (pids.includes(listing.pid)) {
+          if (client?.connected) client.close();
+          client = null;
+          const c = await tryConnect();
+          if (c) return { ok: true, address: listing.address, concat: listing.concat, apiVersion: listing.apiVersion, launched };
+        }
+      }
+      if (Date.now() >= deadline) break;
       await new Promise((r) => setTimeout(r, 700));
-      listing = readAutomation();
     }
-    if (!listing) {
-      return {
-        ok: false,
-        error: launched
-          ? 'Concat 已启动但自动化服务器未就绪：请在 Concat 设置 → 自动化 中打开「脚本与应用」'
-          : '自动化服务器未就绪：请在 Concat 设置 → 自动化 中打开「脚本与应用」',
-      };
-    }
-    if (client?.connected) client.close();
-    client = null;
-    const c = await tryConnect();
-    if (!c) return { ok: false, error: `无法连接 ${listing.address}（token 失效或端口被占）` };
-    return { ok: true, address: listing.address, concat: listing.concat, apiVersion: listing.apiVersion, launched };
+    return {
+      ok: false,
+      error: launched
+        ? 'Concat 已启动但自动化服务器未就绪：请在 Concat 设置 → 自动化 中打开「脚本与应用」'
+        : '自动化服务器未就绪：请在 Concat 设置 → 自动化 中打开「脚本与应用」',
+    };
   });
 
   ipcMain.handle('concat:call', async (_e, method: string, params?: unknown) => {
@@ -96,8 +105,13 @@ export function registerConcatHandlers(): void {
     }
   });
 
+  ipcMain.handle('concat:embed', (_e, rect: EmbedRect) => concatEmbed(getWindow, rect));
+  ipcMain.handle('concat:setBounds', (_e, rect: EmbedRect) => concatSetBounds(getWindow, rect));
+  ipcMain.handle('concat:detach', () => concatDetach());
+
   ipcMain.handle('concat:launch', () => launchConcat());
   ipcMain.handle('concat:stop', async () => {
+    concatDetach();
     client?.close();
     client = null;
     return { ok: await stopConcat() };
@@ -105,6 +119,7 @@ export function registerConcatHandlers(): void {
 }
 
 export function stopConcatClient(): void {
+  concatDetach();
   client?.close();
   client = null;
 }

@@ -46,6 +46,9 @@ import { registerVisionHandlers } from './ipc/vision.js';
 import { registerCopilotVideoAnalysisHandlers } from './ipc/copilot-video-analysis.js';
 import { registerAcousticHandlers } from './ipc/acoustic-analysis.js';
 
+// 开发期开 CDP（9223），便于自动化调试；生产构建不受影响。
+if (!app.isPackaged) app.commandLine.appendSwitch('remote-debugging-port', '9223');
+
 // The Set viewer needs WebGL, so development uses hardware acceleration just
 // like packaged builds. Keep software rendering as an explicit troubleshooting
 // opt-out; managed windows already recover after sleep/wake below.
@@ -423,7 +426,7 @@ app.whenReady().then(async () => {
 
   // Register all IPC handlers
   registerProjectHandlers();
-  registerConcatHandlers();
+  registerConcatHandlers(() => mainWindow);
   registerMcpBridge(() => mainWindow);
   registerClaudeMcp();
   registerWorkflowHandlers();
@@ -569,3 +572,6 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
+// touch: trigger vite restart for embed test
+// t2
+// t3

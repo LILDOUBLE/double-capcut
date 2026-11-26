@@ -80,6 +80,11 @@ export function ensureZhAutomationSettings(): boolean {
   return true;
 }
 
+/** 引擎没在跑时清掉陈旧的 automation.json（上次强杀会残留，误导发现逻辑）。 */
+export function clearStaleAutomation(): void {
+  try { if (fs.existsSync(concatAutomationPath())) fs.unlinkSync(concatAutomationPath()); } catch { /* 占用则忽略 */ }
+}
+
 export function readAutomation(): ConcatAutomationListing | null {
   try {
     const l = JSON.parse(fs.readFileSync(concatAutomationPath(), 'utf-8')) as ConcatAutomationListing;

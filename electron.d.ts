@@ -828,6 +828,9 @@ export interface ElectronAPI {
     call: (method: string, params?: unknown) => Promise<ConcatCallResult>;
     launch: () => Promise<{ ok: boolean; error?: string }>;
     stop: () => Promise<{ ok: boolean }>;
+    embed: (rect: { x: number; y: number; width: number; height: number }) => Promise<{ ok: boolean; error?: string }>;
+    setBounds: (rect: { x: number; y: number; width: number; height: number }) => Promise<{ ok: boolean }>;
+    detach: () => Promise<{ ok: boolean; was: boolean }>;
     onEvent: (cb: (e: ConcatRpcEventWire) => void) => () => void;
   };
 }

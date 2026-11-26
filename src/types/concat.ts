@@ -16,6 +16,7 @@ export interface ConcatStatus {
   automation: ConcatAutomationListing | null;
   configDir: string;
   connected: boolean;
+  embedded?: boolean;
   version: string | null;
   apiVersion: string | null;
 }

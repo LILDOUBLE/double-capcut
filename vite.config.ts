@@ -63,7 +63,7 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron',
             rollupOptions: {
-              external: ['electron', 'better-sqlite3', 'ffmpeg-static', 'ffprobe-static', 'ws', 'msedge-tts'],
+              external: ['electron', 'better-sqlite3', 'koffi', 'ffmpeg-static', 'ffprobe-static', 'ws', 'msedge-tts'],
             },
           },
           resolve: {
