@@ -21,6 +21,11 @@ const IsZoomedW = user32.func('bool IsZoomed(void*)');
 const IsIconicW = user32.func('bool IsIconic(void*)');
 const SetWindowPosW = user32.func('bool SetWindowPos(void*, void*, int, int, int, int, uint32_t)');
 const GetParentW = user32.func('void* GetParent(void*)');
+const EnumWindowsProc = koffi.proto('bool __stdcall EnumWindowsProc(void* hwnd, void* lparam)');
+const EnumChildWindows = user32.func('bool EnumChildWindows(void*, EnumWindowsProc*, void*)');
+// RECT/POINT 用 Buffer 传递（RECT=4×i32, POINT=2×i32），免 koffi struct 注册
+const GetWindowRectW = user32.func('bool GetWindowRect(void*, void*)');
+const ScreenToClientW = user32.func('bool ScreenToClient(void*, void*)');
 
 const GWL_STYLE = -16;
 const GWL_EXSTYLE = -20;
@@ -109,10 +114,43 @@ function toParentPhys(win: BrowserWindow, rect: EmbedRect): EmbedRect {
   };
 }
 
-/** 移动子窗口并强制触发 WM_SIZE/WM_WINDOWPOSCHANGED（wgpu 换链需要）。 */
+/**
+ * 移动外层并把内部真实子窗口（GPUI 渲染表面）按比例一起缩放：
+ * SetParent 只搬外层，内部子窗口收不到 WM_SIZE → 内容错位/留黑。
+ */
 function reposition(hwnd: unknown, r: EmbedRect): void {
+  // 1) 量"当前"外层与子窗口几何（resize 前）
+  const cur = Buffer.alloc(16);
+  const hadCur = GetWindowRectW(hwnd, cur);
+  const ow = cur.readInt32LE(8) - cur.readInt32LE(0);
+  const oh = cur.readInt32LE(12) - cur.readInt32LE(4);
+  interface ChildGeom { hwnd: unknown; x: number; y: number; w: number; h: number }
+  const children: ChildGeom[] = [];
+  if (hadCur && ow > 0 && oh > 0) {
+    EnumChildWindows(hwnd, (child: unknown) => {
+      try {
+        const c = Buffer.alloc(16);
+        if (!GetWindowRectW(child, c)) return true;
+        const tl = Buffer.alloc(8); tl.writeInt32LE(c.readInt32LE(0), 0); tl.writeInt32LE(c.readInt32LE(4), 4);
+        const br = Buffer.alloc(8); br.writeInt32LE(c.readInt32LE(8), 0); br.writeInt32LE(c.readInt32LE(12), 4);
+        ScreenToClientW(hwnd, tl);
+        ScreenToClientW(hwnd, br);
+        children.push({ hwnd: child, x: tl.readInt32LE(0), y: tl.readInt32LE(4), w: br.readInt32LE(0) - tl.readInt32LE(0), h: br.readInt32LE(4) - tl.readInt32LE(4) });
+      } catch { /* 忽略单个失败 */ }
+      return true;
+    }, null);
+  }
+  // 2) 外层先到位
   MoveWindowW(hwnd, r.x, r.y, r.width, r.height, true);
   SetWindowPosW(hwnd, null, r.x, r.y, r.width, r.height, SWP_NOZORDER | SWP_FRAMECHANGED);
+  // 3) 子窗口按 old→new 比例映射（GPUI 内容子窗口是全窗式，比例映射即可）
+  if (children.length > 0 && ow > 0 && oh > 0) {
+    const sx = r.width / ow;
+    const sy = r.height / oh;
+    for (const c of children) {
+      MoveWindowW(c.hwnd, Math.round(c.x * sx), Math.round(c.y * sy), Math.max(1, Math.round(c.w * sx)), Math.max(1, Math.round(c.h * sy)), true);
+    }
+  }
 }
 
 let holeView: WebContentsView | null = null;
@@ -144,6 +182,9 @@ function destroyHole(): void {
   holeWin = null;
 }
 
+// 已知限制：Electron 窗口拖动改变大小后，Concat(GPUI) 内部视口可能不随
+// WM_SIZE 更新（表现为内容错位/留黑），点一次 Concat 标题区或「重连」可恢复；
+// 最大化态是验证过的完美路径。TODO: resize 防抖后 detach+re-embed 兜底。
 export async function concatEmbed(getWindow: () => BrowserWindow | null, rect: EmbedRect): Promise<{ ok: boolean; error?: string }> {
   if (process.platform !== 'win32') return { ok: false, error: '窗口内嵌目前支持 Windows' };
   const win = getWindow();
@@ -157,11 +198,6 @@ export async function concatEmbed(getWindow: () => BrowserWindow | null, rect: E
     const exStyle = Number(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
     const wasZoomed = IsZoomedW(hwnd);
     if (IsIconicW(hwnd)) ShowWindowW(hwnd, SW_RESTORE);
-    // 父窗口先退出最大化：最大化客户区+还原会让子进程 winit 收错 WM_SIZE，GPU 换链错位
-    if (win.isMaximized()) {
-      win.unmaximize();
-      await new Promise((r) => setTimeout(r, 250));
-    }
     SetParentW(hwnd, electronHwnd(win));
     const newStyle = (style & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_BORDER)) | WS_CHILD | WS_VISIBLE;
     SetWindowLongPtrW(hwnd, GWL_STYLE, newStyle);

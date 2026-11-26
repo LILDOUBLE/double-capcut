@@ -25,6 +25,21 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
     ready: (ready) => electron.ipcRenderer.send("mcp:ready", ready),
     status: () => electron.ipcRenderer.invoke("mcp:status")
   },
+  concat: {
+    status: () => electron.ipcRenderer.invoke("concat:status"),
+    ensure: () => electron.ipcRenderer.invoke("concat:ensure"),
+    call: (method, params) => electron.ipcRenderer.invoke("concat:call", method, params),
+    launch: () => electron.ipcRenderer.invoke("concat:launch"),
+    stop: () => electron.ipcRenderer.invoke("concat:stop"),
+    embed: (rect) => electron.ipcRenderer.invoke("concat:embed", rect),
+    setBounds: (rect) => electron.ipcRenderer.invoke("concat:setBounds", rect),
+    detach: () => electron.ipcRenderer.invoke("concat:detach"),
+    onEvent: (cb) => {
+      const listener = (_event, e) => cb(e);
+      electron.ipcRenderer.on("concat:event", listener);
+      return () => electron.ipcRenderer.removeListener("concat:event", listener);
+    }
+  },
   workflow: {
     run: (params) => electron.ipcRenderer.invoke("workflow:run", params),
     pollJob: (id) => electron.ipcRenderer.invoke("workflow:poll-job", id)
