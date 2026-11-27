@@ -25,17 +25,27 @@ const pillBtn: React.CSSProperties = {
   fontSize: 12,
 };
 
+// 引擎自带标题条（文件/编辑/视图 · 导出 · —□✕，约 52 CSS px 高）画在它自己窗口顶部，
+// 无法从外部去除。内嵌区上移到紧贴应用栏底边，由引擎标题条占据原状态条位置；
+// 我们的状态条（重连/弹出/旧编辑器）挪到底部 —— 剪辑区只剩一条顶栏。
+const STRIP_H = 30;
+
 export function ConcatHost() {
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const [phase, setPhase] = useState<Phase>('starting');
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const phaseRef = useRef<Phase>('starting');
+  const [phase, setPhaseState] = useState<Phase>('starting');
+  const setPhase = useCallback((p: Phase) => { phaseRef.current = p; setPhaseState(p); }, []);
   const [message, setMessage] = useState('正在启动剪辑引擎…');
   const [version, setVersion] = useState<string | null>(null);
 
   const getRect = useCallback(() => {
-    const el = boxRef.current;
+    // 内嵌矩形 = 宿主区去掉底部状态条；引擎自带标题条恰好占据应用栏下方的顶栏位置。
+    const el = hostRef.current;
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
+    const strip = phaseRef.current === 'embedded' ? STRIP_H : 0;
+    return { x: r.x, y: r.y, width: r.width, height: r.height - strip };
   }, []);
 
   const start = useCallback(async () => {
@@ -89,9 +99,10 @@ export function ConcatHost() {
   }, [phase, getRect]);
 
   return (
-    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', background: 'var(--background, #0b0b0d)' }}>
+    <div ref={hostRef} style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', background: 'var(--background, #0b0b0d)' }}>
+      <div ref={boxRef} style={{ flex: 1, position: 'relative', minHeight: 0 }} />
       {phase === 'embedded' && (
-        <div style={{ flex: '0 0 30px', display: 'flex', gap: 10, alignItems: 'center', padding: '0 12px', fontSize: 12, borderBottom: '1px solid var(--border, #2a2a2e)', background: 'var(--card, #131316)' }}>
+        <div style={{ flex: `0 0 ${STRIP_H}px`, display: 'flex', gap: 10, alignItems: 'center', padding: '0 12px', fontSize: 12, borderTop: '1px solid var(--border, #2a2a2e)', background: 'var(--card, #131316)', position: 'relative', zIndex: 5 }}>
           <span style={{ width: 7, height: 7, borderRadius: 999, background: '#4ade80', display: 'inline-block' }} />
           <span>剪辑引擎{version ? ` ${version}` : ''} · 已内嵌</span>
           <span style={{ flex: 1 }} />
@@ -100,7 +111,6 @@ export function ConcatHost() {
           <button style={pillBtn} onClick={() => { void window.electronAPI?.concat?.detach(); setEditorEngine('legacy'); window.location.reload(); }}>旧编辑器</button>
         </div>
       )}
-      <div ref={boxRef} style={{ flex: 1, position: 'relative', minHeight: 0 }} />
       {phase !== 'embedded' && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}>
           <div style={overlayCard}>
