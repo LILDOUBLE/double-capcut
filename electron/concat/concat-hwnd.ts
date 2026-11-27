@@ -32,6 +32,7 @@ const INPUT_S = koffi.struct('KINPUT', { type: 'uint32', i: 'KMOUSEUNION' });
 const SetForegroundWindowW = user32.func('bool SetForegroundWindow(void*)');
 const GetWindowW = user32.func('void* GetWindow(void*, uint32_t)');
 const SetWindowRgnW = user32.func('int SetWindowRgn(void*, void*, bool)');
+const GetWindowRgnBoxW = user32.func('int GetWindowRgnBox(void*, void*)');
 const IsWindowVisibleW = user32.func('bool IsWindowVisible(void*)');
 const gdi32 = koffi.load('gdi32.dll');
 const CreateRectRgnW = gdi32.func('void* CreateRectRgn(int, int, int, int)');
@@ -108,12 +109,41 @@ function sendClick(x: number, y: number): void {
   }
 }
 
+function clipTopPx(full = false): number {
+  return full ? 0 : Math.max(1, Math.round(BAR_H_LOGICAL * lastScale.y));
+}
 function updateClip(hwnd: unknown, full = false): void {
   if (!lastPhys) return;
-  if (!clipRgn) clipRgn = CreateRectRgnW(0, 0, 1, 1);
-  const top = full ? 0 : Math.max(1, Math.round(BAR_H_LOGICAL * lastScale.y));
-  SetRectRgnW(clipRgn, 0, top, lastPhys.width + 8, lastPhys.height + 8);
+  // SetWindowRgn 之后区域句柄归窗口所有，不能再复用旧句柄（被系统清掉后 SetRectRgn 会失效），
+  // 每次都用新区域对象并删除上一个。
+  const prev = clipRgn;
+  const top = clipTopPx(full);
+  clipRgn = CreateRectRgnW(0, top, lastPhys.width + 8, lastPhys.height + 8);
   SetWindowRgnW(hwnd, clipRgn, true);
+  if (prev) DeleteObjectW(prev);
+}
+
+// Slint 在窗口尺寸/状态变化时会把窗口区域重置回整窗（标题条重新露出、盖住应用栏），
+// 看门狗轮询区域包围盒 top，被清就自愈重设。
+let clipWatchdog: NodeJS.Timeout | null = null;
+function startClipWatchdog(): void {
+  if (clipWatchdog) return;
+  clipWatchdog = setInterval(() => {
+    if (!docked || !lastPhys) return;
+    try {
+      const box = koffi.alloc('int', 4);
+      GetWindowRgnBoxW(docked.hwnd, box);
+      const boxTop = (koffi.decode(box, 'int', 4) as unknown as number[])[1];
+      const expected = menuClickBusy ? 0 : clipTopPx(false);
+      if (Math.abs(boxTop - expected) > 3) {
+        console.log('[concat-dock] clip wiped, re-apply top=%d', expected);
+        updateClip(docked.hwnd, menuClickBusy);
+      }
+    } catch (e) { console.log('[concat-dock] watchdog err %s', String(e)); }
+  }, 500);
+}
+function stopClipWatchdog(): void {
+  if (clipWatchdog) { clearInterval(clipWatchdog); clipWatchdog = null; }
 }
 
 function pidOf(hwnd: unknown): number {
@@ -249,6 +279,7 @@ export async function concatEmbed(
     installFollow(win);
   }
   hookDisplayMetrics();
+  startClipWatchdog();
   lastRect = rect;
   if (viewport) lastViewport = viewport;
   applyBounds(hwnd, win);
@@ -277,6 +308,7 @@ export function concatDetach(): { ok: boolean; was: boolean } {
   SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_VISIBLE);
   SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
   SetWindowPosW(hwnd, null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  stopClipWatchdog();
   SetWindowRgnW(hwnd, null, true);
   if (clipRgn) { DeleteObjectW(clipRgn); clipRgn = null; }
   removeFollow();
