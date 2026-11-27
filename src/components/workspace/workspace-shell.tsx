@@ -1457,7 +1457,7 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
   return (
     <WorkspaceContext.Provider value={{ state, dispatch: wrappedDispatch, projectId }}>
       <TopTabs
-        engineMenu={
+        engineMenuLeft={
           state.activeTab === 'edit' && getEditorEngine() === 'concat' ? (
             <>
               {(['file', 'edit', 'view'] as const).map((id) => (
@@ -1469,14 +1469,17 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
                   <span className="top-nav__tab-label">{id === 'file' ? '文件' : id === 'edit' ? '编辑' : '视图'}</span>
                 </button>
               ))}
-              <button
-                className="top-nav__tab"
-                style={{ background: '#22c55e', color: '#06170c', borderRadius: 6, fontWeight: 600 }}
-                onClick={() => { void (window.electronAPI as unknown as { concat?: { menu?: (t: string) => Promise<unknown> } })?.concat?.menu?.('export'); }}
-              >
-                <span className="top-nav__tab-label">导出</span>
-              </button>
             </>
+          ) : undefined
+        }
+        engineExport={
+          state.activeTab === 'edit' && getEditorEngine() === 'concat' ? (
+            <button
+              className="top-nav__engine-export"
+              onClick={() => { void (window.electronAPI as unknown as { concat?: { menu?: (t: string) => Promise<unknown> } })?.concat?.menu?.('export'); }}
+            >
+              导出
+            </button>
           ) : undefined
         }
         activeTab={state.activeTab}

@@ -24897,3 +24897,35 @@ input[type='range']::-moz-range-track {
 .df-wheel__svg { cursor: crosshair; touch-action: none; }
 .df-wheel__label { font-size: 11px; color: #9aa3af; }
 .df-lut-row { display: flex; gap: 6px; }
+
+/* 内嵌 Concat 引擎菜单（应用栏左组 + 右侧紧凑导出）；必须 no-drag，否则被顶栏拖拽区吞掉点击 */
+.top-nav__left-menus {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  -webkit-app-region: no-drag;
+}
+.top-nav__engine-menu {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  margin-left: auto;
+  margin-right: 8px;
+  -webkit-app-region: no-drag;
+}
+.top-nav__engine-export {
+  padding: 2px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #22c55e;
+  color: #06170c;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.top-nav__engine-export:hover {
+  background: #16a34a;
+}
