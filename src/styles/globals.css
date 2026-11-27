@@ -24902,9 +24902,24 @@ input[type='range']::-moz-range-track {
 .top-nav__left-menus {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   height: 100%;
+  margin-right: 8px;
   -webkit-app-region: no-drag;
+}
+.top-nav__engine-tab {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #b8b8c4);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.top-nav__engine-tab:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
 }
 .top-nav__engine-menu {
   display: flex;

@@ -346,27 +346,10 @@ export async function concatMenuClick(target: string): Promise<{ ok: boolean; er
     SetForegroundWindowW(hwnd);
     await new Promise((r) => setTimeout(r, 80));
     sendClick(lastPhys.x + cx, lastPhys.y + cy);
-    // 等弹出：最多 1.2s 看它出现；出现了就等它关（最多 60s）
-    let sawPopup = false;
-    const t0 = Date.now();
-    while (Date.now() - t0 < 1200) {
-      const p = GetWindowW(hwnd, GW_ENABLEDPOPUP);
-      if (p && p !== hwnd && IsWindowVisibleW(p)) { sawPopup = true; break; }
-      const o = GetWindowW(hwnd, GW_OWNER);
-      if (o && IsWindowVisibleW(o)) { sawPopup = true; break; }
-      await new Promise((r) => setTimeout(r, 120));
-    }
-    if (sawPopup) {
-      const t1 = Date.now();
-      while (Date.now() - t1 < 60_000) {
-        const p = GetWindowW(hwnd, GW_ENABLEDPOPUP);
-        const popupAlive = (p && p !== hwnd && IsWindowVisibleW(p));
-        if (!popupAlive) { await new Promise((r) => setTimeout(r, 250)); break; }
-        await new Promise((r) => setTimeout(r, 200));
-      }
-    } else {
-      await new Promise((r) => setTimeout(r, 350));
-    }
+    // Slint 的下拉是窗口内绘制（OS 层探测不到），且弹窗顶边在裁剪线以下、
+    // 重裁后依然可见可点（实测）。所以解裁只保持极短窗口让点击落到引擎标题条，
+    // 避免引擎标题条闪回"原位置"太久。
+    await new Promise((r) => setTimeout(r, 180));
   } finally {
     if (docked) updateClip(docked.hwnd);
     menuClickBusy = false;

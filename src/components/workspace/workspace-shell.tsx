@@ -1463,7 +1463,7 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
               {(['file', 'edit', 'view'] as const).map((id) => (
                 <button
                   key={id}
-                  className="top-nav__tab"
+                  className="top-nav__engine-tab"
                   onClick={() => { void (window.electronAPI as unknown as { concat?: { menu?: (t: string) => Promise<unknown> } })?.concat?.menu?.(id); }}
                 >
                   <span className="top-nav__tab-label">{id === 'file' ? '文件' : id === 'edit' ? '编辑' : '视图'}</span>
