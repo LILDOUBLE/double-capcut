@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LayersIcon, DashboardIcon, VideoIcon, MixerHorizontalIcon, ChatBubbleIcon, UploadIcon, GearIcon, CheckIcon } from '@radix-ui/react-icons';
 
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 import type { ProjectTab } from '@/types/workspace';
 
@@ -145,7 +145,12 @@ export function TopTabs({
         })}
       </div>
 
-      {engineMenu && <div className="top-nav__tabs" style={{ marginLeft: 'auto', gap: 2 }}>{engineMenu}</div>}
+      {/* 不能复用 .top-nav__tabs：该类 absolute+left:50% 居中，两组菜单会互相叠印 */}
+      {engineMenu && (
+        <div className="top-nav__engine-menu" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, height: '100%', marginRight: 8 } as CSSProperties}>
+          {engineMenu}
+        </div>
+      )}
 
       <div className="top-nav__actions">
         <button
