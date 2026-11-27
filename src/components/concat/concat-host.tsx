@@ -50,7 +50,8 @@ export function ConcatHost() {
     for (let i = 0; i < 20; i++) {
       const rect = getRect();
       if (rect && rect.width > 60 && rect.height > 60) {
-        const r = await api.embed(rect);
+        const vp = { width: window.innerWidth, height: window.innerHeight };
+        const r = await api.embed(rect, vp);
         if (r.ok) { setPhase('embedded'); return; }
       }
       await new Promise((res) => setTimeout(res, 1000));
@@ -70,7 +71,7 @@ export function ConcatHost() {
     let raf = 0;
     const push = () => {
       const rect = getRect();
-      if (rect) void window.electronAPI?.concat?.setBounds(rect);
+      if (rect) void window.electronAPI?.concat?.setBounds(rect, { width: window.innerWidth, height: window.innerHeight });
     };
     const throttled = () => {
       cancelAnimationFrame(raf);

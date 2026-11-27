@@ -105,8 +105,8 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
     }
   });
 
-  ipcMain.handle('concat:embed', (_e, rect: EmbedRect) => concatEmbed(getWindow, rect));
-  ipcMain.handle('concat:setBounds', (_e, rect: EmbedRect) => concatSetBounds(getWindow, rect));
+  ipcMain.handle('concat:embed', (_e, rect: EmbedRect, viewport?: { width: number; height: number }) => concatEmbed(getWindow, rect, viewport));
+  ipcMain.handle('concat:setBounds', (_e, rect: EmbedRect, viewport?: { width: number; height: number }) => concatSetBounds(getWindow, rect, viewport));
   ipcMain.handle('concat:detach', () => concatDetach());
 
   ipcMain.handle('concat:launch', () => launchConcat());

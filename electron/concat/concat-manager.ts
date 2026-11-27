@@ -113,9 +113,21 @@ export function listRunningPids(): Promise<number[]> {
   });
 }
 
+// 防止并发 ensure() 把引擎启动两次（React StrictMode 双挂载 / 项目打开流程竞态）：
+// automation.json 的 pid 还活着就认为引擎在跑；刚拉起过 20s 内也直接复用。
+let lastLaunchAt = 0;
+function isPidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
 export function launchConcat(): { ok: boolean; error?: string } {
   const exe = findConcatExe();
   if (!exe) return { ok: false, error: '未找到 concat.exe（可在环境变量 CONCAT_EXE 指定）' };
+  const auto = readAutomation() as { pid?: number } | null;
+  const now = Date.now();
+  if (auto?.pid && isPidAlive(auto.pid)) return { ok: true };
+  if (now - lastLaunchAt < 20000) return { ok: true };
+  lastLaunchAt = now;
   try {
     const child = spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) });
     child.unref();

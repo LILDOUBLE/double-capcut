@@ -508,9 +508,14 @@ app.whenReady().then(async () => {
   // Create main window (hidden — stays hidden until a project is opened)
   mainWindow = createMainWindow();
 
-  // After splash, show PM window instead of main window
+  // After splash, show PM window instead of main window.
+  // 注意：隐藏窗口的 ready-to-show 依赖首帧绘制，某些 GPU/合成状态下可能迟迟
+  // 不触发（过去靠自动弹 DevTools 强制重绘掩盖了这一点）。加超时兜底。
   const splashMinTime = 3000;
-  mainWindow.once('ready-to-show', () => {
+  let splashRevealed = false;
+  const revealProjectManager = () => {
+    if (splashRevealed) return;
+    splashRevealed = true;
     const elapsed = Date.now() - appStartTime;
     const remaining = Math.max(0, splashMinTime - elapsed);
     setTimeout(() => {
@@ -520,7 +525,10 @@ app.whenReady().then(async () => {
       pmWindow = createProjectManagerWindow();
       pmWindow.on('closed', () => { pmWindow = null; });
     }, remaining);
-  });
+  };
+  mainWindow.once('ready-to-show', revealProjectManager);
+  mainWindow.webContents.once('did-finish-load', revealProjectManager);
+  setTimeout(revealProjectManager, 8000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -575,3 +583,4 @@ app.on('window-all-closed', () => {
 // touch: trigger vite restart for embed test
 // t2
 // t3
+

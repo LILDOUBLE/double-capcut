@@ -328,7 +328,15 @@ export function createMainWindow(): BrowserWindow {
     minHeight: 680,
     show: false,
     backgroundColor: '#08090c',
-    titleBarStyle: 'hiddenInset',
+    // Windows：去掉标题文字与菜单栏，仅保留右上角嵌入式最小化/最大化/关闭按钮；
+    // 其他平台维持原 hiddenInset 行为。
+    ...(process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: { color: '#08090c', symbolColor: '#c9c9d1', height: 40 },
+          autoHideMenuBar: true,
+        }
+      : { titleBarStyle: 'hiddenInset' as const }),
     ...(APP_ICON ? { icon: APP_ICON } : {}),
     webPreferences: {
       preload: path.join(DIST_ELECTRON, 'preload.js'),
@@ -341,7 +349,10 @@ export function createMainWindow(): BrowserWindow {
   attachWindowRecovery(win, 'main', loadMainContent);
   void loadMainContent(win);
 
-  if (VITE_DEV_SERVER_URL) {
+  // 开发模式默认不再自动弹独立 DevTools 浮窗（它的白色标题栏会被误认成
+  // "外层窗口栏"，且每次热重启都会重新弹出）。需要时 F12 手动打开，
+  // 或设 DOUBLEFILM_DEVTOOLS=1 启动时自动打开。
+  if (VITE_DEV_SERVER_URL && process.env.DOUBLEFILM_DEVTOOLS === '1') {
     win.webContents.openDevTools({ mode: 'detach' });
   }
 

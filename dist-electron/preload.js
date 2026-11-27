@@ -31,8 +31,8 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
     call: (method, params) => electron.ipcRenderer.invoke("concat:call", method, params),
     launch: () => electron.ipcRenderer.invoke("concat:launch"),
     stop: () => electron.ipcRenderer.invoke("concat:stop"),
-    embed: (rect) => electron.ipcRenderer.invoke("concat:embed", rect),
-    setBounds: (rect) => electron.ipcRenderer.invoke("concat:setBounds", rect),
+    embed: (rect, viewport) => electron.ipcRenderer.invoke("concat:embed", rect, viewport),
+    setBounds: (rect, viewport) => electron.ipcRenderer.invoke("concat:setBounds", rect, viewport),
     detach: () => electron.ipcRenderer.invoke("concat:detach"),
     onEvent: (cb) => {
       const listener = (_event, e) => cb(e);
