@@ -23,6 +23,20 @@ const IsIconicW = user32.func('bool IsIconic(void*)');
 const SetWindowPosW = user32.func('bool SetWindowPos(void*, void*, int, int, int, int, uint32_t)');
 const GetAncestorW = user32.func('void* GetAncestor(void*, uint32_t)');
 const IsWindowW = user32.func('bool IsWindow(void*)');
+const PostMessageW_ = user32.func('bool PostMessageW(void*, uint32_t, uint32_t, int32_t)');
+const SetCursorPosW = user32.func('bool SetCursorPos(int, int)');
+const SendInputW = user32.func('uint32 SendInput(uint32, void*, int32)');
+const MOUSEINPUT_S = koffi.struct('KMOUSEINPUT', { dx: 'long', dy: 'long', mouseData: 'uint32', dwFlags: 'uint32', time: 'uint32', dwExtraInfo: 'uint64' });
+const MOUSEUNION_S = koffi.union('KMOUSEUNION', { mi: 'KMOUSEINPUT' });
+const INPUT_S = koffi.struct('KINPUT', { type: 'uint32', i: 'KMOUSEUNION' });
+const SetForegroundWindowW = user32.func('bool SetForegroundWindow(void*)');
+const GetWindowW = user32.func('void* GetWindow(void*, uint32_t)');
+const SetWindowRgnW = user32.func('int SetWindowRgn(void*, void*, bool)');
+const IsWindowVisibleW = user32.func('bool IsWindowVisible(void*)');
+const gdi32 = koffi.load('gdi32.dll');
+const CreateRectRgnW = gdi32.func('void* CreateRectRgn(int, int, int, int)');
+const SetRectRgnW = gdi32.func('bool SetRectRgn(void*, int, int, int, int)');
+const DeleteObjectW = gdi32.func('bool DeleteObject(void*)');
 
 const GWLP_HWNDPARENT = -8;
 const GWL_STYLE = -16;
@@ -44,6 +58,19 @@ const SWP_NOSIZE = 0x0001;
 const SWP_NOZORDER = 0x0004;
 const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
+const GW_OWNER = 4;
+const GW_ENABLEDPOPUP = 7;
+const WM_MOUSEMOVE = 0x0200;
+const WM_LBUTTONDOWN = 0x0201;
+const WM_LBUTTONUP = 0x0202;
+const MK_LBUTTON = 0x0001;
+// Concat(Slint) 自绘标题条：高 32 逻辑像素，含 文件/编辑/视图(左锚定) 与
+// 导出/设置/—□✕(右锚定)。内嵌时用 SetWindowRgn 裁掉这条（渲染+点击都裁掉），
+// 菜单入口搬进 DoubleFilm 应用栏，点击时临时解除裁剪再 PostMessage 转发。
+const BAR_H_LOGICAL = 32;
+const BAR_CLICK_Y = 16;
+const MENU_CLICK_X: Record<string, number> = { file: 24, edit: 67, view: 112 };
+const RIGHT_CLICK_X: Record<string, number> = { export: 178, settings: 114 };
 
 export interface EmbedRect {
   x: number;
@@ -64,6 +91,30 @@ let lastRect: EmbedRect | null = null;
 let lastViewport: { width: number; height: number } | null = null;
 let followWin: BrowserWindow | null = null;
 let followCleanup: (() => void) | null = null;
+let clipRgn: unknown = null;
+let lastPhys: EmbedRect | null = null;
+let lastScale = { x: 1, y: 1 };
+let menuClickBusy = false;
+
+/** 设置/解除引擎标题条裁剪。menuOpen=true 时整窗不裁（引擎菜单需要可见+可点）。 */
+/** 真实注入一次左键点击（引擎对 PostMessage 送进来的鼠标消息不响应，必须 SendInput）。 */
+function sendClick(x: number, y: number): void {
+  SetCursorPosW(x, y);
+  for (const flag of [0x0002, 0x0004]) {
+    const inp = koffi.alloc('KINPUT', 1);
+    koffi.encode(inp, 'KINPUT', { type: 0, i: { mi: { dx: 0, dy: 0, mouseData: 0, dwFlags: flag, time: 0, dwExtraInfo: 0n } } });
+    SendInputW(1, inp, koffi.sizeof('KINPUT'));
+    koffi.free(inp);
+  }
+}
+
+function updateClip(hwnd: unknown, full = false): void {
+  if (!lastPhys) return;
+  if (!clipRgn) clipRgn = CreateRectRgnW(0, 0, 1, 1);
+  const top = full ? 0 : Math.max(1, Math.round(BAR_H_LOGICAL * lastScale.y));
+  SetRectRgnW(clipRgn, 0, top, lastPhys.width + 8, lastPhys.height + 8);
+  SetWindowRgnW(hwnd, clipRgn, true);
+}
 
 function pidOf(hwnd: unknown): number {
   const out = new Uint32Array(1);
@@ -134,7 +185,12 @@ function toScreenPhys(win: BrowserWindow, rect: EmbedRect, viewport?: { width: n
 function applyBounds(hwnd: unknown, win: BrowserWindow): void {
   if (!lastRect) return;
   const r = toScreenPhys(win, lastRect, lastViewport ?? undefined);
+  const prev = lastPhys;
+  lastPhys = r;
+  if (lastViewport && lastViewport.width > 0) lastScale.x = r.width / lastViewport.width;
+  if (lastViewport && lastViewport.height > 0) lastScale.y = r.height / lastViewport.height;
   MoveWindowW(hwnd, r.x, r.y, r.width, r.height, true);
+  if (!prev || prev.width !== r.width || prev.height !== r.height) updateClip(hwnd);
   console.log('[concat-dock] phys=%j', r);
 }
 
@@ -192,9 +248,11 @@ export async function concatEmbed(
     docked = { hwnd, style, exStyle, wasZoomed };
     installFollow(win);
   }
+  hookDisplayMetrics();
   lastRect = rect;
   if (viewport) lastViewport = viewport;
   applyBounds(hwnd, win);
+  updateClip(hwnd);
   ShowWindowW(hwnd, SW_SHOWNOACTIVATE);
   return { ok: true };
 }
@@ -219,11 +277,69 @@ export function concatDetach(): { ok: boolean; was: boolean } {
   SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_VISIBLE);
   SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
   SetWindowPosW(hwnd, null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  SetWindowRgnW(hwnd, null, true);
+  if (clipRgn) { DeleteObjectW(clipRgn); clipRgn = null; }
   removeFollow();
   docked = null;
   lastRect = null;
   lastViewport = null;
+  lastPhys = null;
   return { ok: true, was: true };
+}
+
+/**
+ * 把应用栏上的引擎菜单/导出点击转发给 Concat：临时解除标题条裁剪（Slint 弹层
+ * 需要它可见），PostMessage 模拟点击，等弹出窗口出现并关闭后恢复裁剪。
+ */
+let displayHooked = false;
+function hookDisplayMetrics(): void {
+  if (displayHooked) return;
+  displayHooked = true;
+  screen.on('display-metrics-changed', () => {
+    if (docked && !docked.win.isDestroyed()) applyBounds(docked.hwnd, docked.win);
+  });
+}
+
+export async function concatMenuClick(target: string): Promise<{ ok: boolean; error?: string }> {
+  if (!docked || !lastPhys || menuClickBusy) return { ok: false, error: '未内嵌或忙' };
+  const { hwnd } = docked;
+  const t = MENU_CLICK_X[target];
+  const rt = RIGHT_CLICK_X[target];
+  if (t === undefined && rt === undefined) return { ok: false, error: `未知菜单目标 ${target}` };
+  const cx = t !== undefined ? Math.round(t * lastScale.x) : Math.max(4, lastPhys.width - Math.round(rt * lastScale.x));
+  const cy = Math.round(BAR_CLICK_Y * lastScale.y);
+  menuClickBusy = true;
+  try {
+    updateClip(hwnd, true);
+    SetForegroundWindowW(hwnd);
+    await new Promise((r) => setTimeout(r, 80));
+    sendClick(lastPhys.x + cx, lastPhys.y + cy);
+    // 等弹出：最多 1.2s 看它出现；出现了就等它关（最多 60s）
+    let sawPopup = false;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 1200) {
+      const p = GetWindowW(hwnd, GW_ENABLEDPOPUP);
+      if (p && p !== hwnd && IsWindowVisibleW(p)) { sawPopup = true; break; }
+      const o = GetWindowW(hwnd, GW_OWNER);
+      if (o && IsWindowVisibleW(o)) { sawPopup = true; break; }
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    if (sawPopup) {
+      const t1 = Date.now();
+      while (Date.now() - t1 < 60_000) {
+        const p = GetWindowW(hwnd, GW_ENABLEDPOPUP);
+        const popupAlive = (p && p !== hwnd && IsWindowVisibleW(p));
+        if (!popupAlive) { await new Promise((r) => setTimeout(r, 250)); break; }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    } else {
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  } finally {
+    if (docked) updateClip(docked.hwnd);
+    menuClickBusy = false;
+  }
+  return { ok: true };
 }
 
 export function concatIsEmbedded(): boolean {

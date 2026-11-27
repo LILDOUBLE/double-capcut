@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { LayersIcon, DashboardIcon, VideoIcon, MixerHorizontalIcon, ChatBubbleIcon, UploadIcon, GearIcon, CheckIcon } from '@radix-ui/react-icons';
 
+import type { ReactNode } from 'react';
+
 import type { ProjectTab } from '@/types/workspace';
 
 export interface LlmCopilotNavStatus {
@@ -39,6 +41,8 @@ interface TopTabsProps {
   onToggleAssistant?: () => void;
   voiceDirectorOpen?: boolean;
   onToggleVoiceDirector?: () => void;
+  /** 内嵌 Concat 时注入的引擎菜单（文件/编辑/视图/导出） */
+  engineMenu?: ReactNode;
 }
 
 export function TopTabs({
@@ -53,6 +57,7 @@ export function TopTabs({
   onToggleAssistant,
   voiceDirectorOpen = false,
   onToggleVoiceDirector,
+  engineMenu,
 }: TopTabsProps) {
   const isSettingsActive = activeTab === 'settings';
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
@@ -139,6 +144,8 @@ export function TopTabs({
           );
         })}
       </div>
+
+      {engineMenu && <div className="top-nav__tabs" style={{ marginLeft: 'auto', gap: 2 }}>{engineMenu}</div>}
 
       <div className="top-nav__actions">
         <button

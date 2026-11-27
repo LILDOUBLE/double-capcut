@@ -22,6 +22,7 @@ import { useCloudAuthRecovery } from './use-cloud-auth-recovery';
 import { ElementsTab } from '@/components/elements/elements-tab';
 import { CreateTab } from '@/components/create/create-tab';
 import { EditEngineHost } from '@/components/edit/engine-switch';
+import { getEditorEngine } from '@/lib/editor-engine';
 import { LLMTab } from '@/components/llm/llm-tab';
 import { notifyCopilotResponseReady } from '@/lib/llm/copilot-notifications';
 import { attachElementMentionToGraph } from '@/lib/llm/prompt-elements';
@@ -1456,6 +1457,28 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
   return (
     <WorkspaceContext.Provider value={{ state, dispatch: wrappedDispatch, projectId }}>
       <TopTabs
+        engineMenu={
+          state.activeTab === 'edit' && getEditorEngine() === 'concat' ? (
+            <>
+              {(['file', 'edit', 'view'] as const).map((id) => (
+                <button
+                  key={id}
+                  className="top-nav__tab"
+                  onClick={() => { void (window.electronAPI as unknown as { concat?: { menu?: (t: string) => Promise<unknown> } })?.concat?.menu?.(id); }}
+                >
+                  <span className="top-nav__tab-label">{id === 'file' ? '文件' : id === 'edit' ? '编辑' : '视图'}</span>
+                </button>
+              ))}
+              <button
+                className="top-nav__tab"
+                style={{ background: '#22c55e', color: '#06170c', borderRadius: 6, fontWeight: 600 }}
+                onClick={() => { void (window.electronAPI as unknown as { concat?: { menu?: (t: string) => Promise<unknown> } })?.concat?.menu?.('export'); }}
+              >
+                <span className="top-nav__tab-label">导出</span>
+              </button>
+            </>
+          ) : undefined
+        }
         activeTab={state.activeTab}
         onTabChange={handleTabChange}
         onBackToHome={onBackToHome}

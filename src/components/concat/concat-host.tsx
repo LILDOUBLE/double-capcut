@@ -29,6 +29,7 @@ const pillBtn: React.CSSProperties = {
 // 无法从外部去除。内嵌区上移到紧贴应用栏底边，由引擎标题条占据原状态条位置；
 // 我们的状态条（重连/弹出/旧编辑器）挪到底部 —— 剪辑区只剩一条顶栏。
 const STRIP_H = 30;
+const BAR_H_CSS = 32;
 
 export function ConcatHost() {
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -45,7 +46,9 @@ export function ConcatHost() {
     if (!el) return null;
     const r = el.getBoundingClientRect();
     const strip = phaseRef.current === 'embedded' ? STRIP_H : 0;
-    return { x: r.x, y: r.y, width: r.width, height: r.height - strip };
+    // 上探一个引擎自带标题条的高度（32 CSS px）：该条被主进程 SetWindowRgn 裁掉，
+    // 藏在应用栏后面，于是引擎内容正好贴住应用栏底边。
+    return { x: r.x, y: r.y - BAR_H_CSS, width: r.width, height: r.height - strip + BAR_H_CSS };
   }, []);
 
   const start = useCallback(async () => {

@@ -3,7 +3,7 @@
 // 引擎选择遵循 Branch by Abstraction：剪辑页渲染哪个编辑器由 editor-engine 开关决定。
 import { BrowserWindow, ipcMain } from 'electron';
 import type { EmbedRect } from '../concat/concat-hwnd.js';
-import { concatDetach, concatEmbed, concatIsEmbedded, concatSetBounds } from '../concat/concat-hwnd.js';
+import { concatDetach, concatEmbed, concatIsEmbedded, concatMenuClick, concatSetBounds } from '../concat/concat-hwnd.js';
 import {
   clearStaleAutomation,
   concatEngineStatus,
@@ -108,6 +108,7 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
   ipcMain.handle('concat:embed', (_e, rect: EmbedRect, viewport?: { width: number; height: number }) => concatEmbed(getWindow, rect, viewport));
   ipcMain.handle('concat:setBounds', (_e, rect: EmbedRect, viewport?: { width: number; height: number }) => concatSetBounds(getWindow, rect, viewport));
   ipcMain.handle('concat:detach', () => concatDetach());
+  ipcMain.handle('concat:menu', (_e, target: string) => concatMenuClick(target));
 
   ipcMain.handle('concat:launch', () => launchConcat());
   ipcMain.handle('concat:stop', async () => {
