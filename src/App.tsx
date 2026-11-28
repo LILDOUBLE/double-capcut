@@ -6,6 +6,9 @@ import { HomeView } from './components/home/home-view';
 import { WorkspaceShell } from './components/workspace/workspace-shell';
 
 type AppView = 'home' | 'workspace';
+// 最后一次打开的项目：reload / 唤醒恢复 / 开发期热重启后主窗口据此自动回到工作区。
+// 纯内存 state 一刷新就回到 view='home'（app-root 渲染空 → 顶栏整个消失）。
+const LAST_PROJECT_KEY = 'dcfg.lastProject';
 const EDIT_NATIVE_SURFACES = ['timeline-viewer', 'source-viewer'] as const;
 
 // Detect if this window is the Project Manager (launched with ?pm=1)
@@ -44,6 +47,7 @@ export function App() {
     setProjectId(id);
     setUseSqlite(sqlite);
     setView('workspace');
+    try { localStorage.setItem(LAST_PROJECT_KEY, JSON.stringify({ id, sqlite })); } catch {}
   }, []);
 
   const handleBackToHome = useCallback(async () => {
@@ -53,6 +57,7 @@ export function App() {
     activeProjectRef.current = null;
     setProjectId(null);
     setUseSqlite(false);
+    try { localStorage.removeItem(LAST_PROJECT_KEY); } catch {}
     // Re-open PM window, then switch to blank state
     try { await window.electronAPI?.pm?.open(); } catch {}
     setView('home');
@@ -62,6 +67,19 @@ export function App() {
     if (view !== 'home') return;
     void window.electronAPI?.nativeVideo?.resetSurfaces([...EDIT_NATIVE_SURFACES]).catch(() => {});
   }, [view]);
+
+  // 主窗口启动/刷新后自动恢复上一个项目（PM 双开会话之外的一切 reload 路径）。
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (IS_PM || restoredRef.current) return;
+    restoredRef.current = true;
+    try {
+      const raw = localStorage.getItem(LAST_PROJECT_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { id?: string; sqlite?: boolean };
+      if (saved?.id) handleOpenProject(saved.id, Boolean(saved.sqlite));
+    } catch {}
+  }, [handleOpenProject]);
 
   useEffect(() => {
     if (IS_PM) return;

@@ -80,7 +80,13 @@ export function ConcatHost({ projectId }: { projectId?: string }) {
   useEffect(() => {
     void start();
     // 切出剪辑页：只隐藏引擎窗口（不 detach），否则游离的引擎窗口会盖住其它页面。
-    return () => { void window.electronAPI?.concat?.hide?.(); };
+    // reload/关闭时 React cleanup 不会跑（用户见过：引擎浮在空白页上盖住全屏幕），pagehide 兜底。
+    const onHide = () => { void window.electronAPI?.concat?.hide?.(); };
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      onHide();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
