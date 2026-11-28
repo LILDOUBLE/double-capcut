@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setBounds: (rect: { x: number; y: number; width: number; height: number }, viewport?: { width: number; height: number }) => ipcRenderer.invoke('concat:setBounds', rect, viewport),
     detach: () => ipcRenderer.invoke('concat:detach'),
     menu: (target: string) => ipcRenderer.invoke('concat:menu', target),
+    hide: () => ipcRenderer.invoke('concat:hide'),
+    ensureProject: (info: { projectId: string }) => ipcRenderer.invoke('concat:ensureProject', info),
     onEvent: (cb: (e: { method: string; params?: unknown }) => void) => {
       const listener = (_event: unknown, e: { method: string; params?: unknown }) => cb(e);
       ipcRenderer.on('concat:event', listener);

@@ -3,7 +3,7 @@
 // 引擎选择遵循 Branch by Abstraction：剪辑页渲染哪个编辑器由 editor-engine 开关决定。
 import { BrowserWindow, ipcMain } from 'electron';
 import type { EmbedRect } from '../concat/concat-hwnd.js';
-import { concatDetach, concatEmbed, concatIsEmbedded, concatMenuClick, concatSetBounds } from '../concat/concat-hwnd.js';
+import { concatDetach, concatEmbed, concatHideEngine, concatIsEmbedded, concatMenuClick, concatSetBounds } from '../concat/concat-hwnd.js';
 import {
   clearStaleAutomation,
   concatEngineStatus,
@@ -17,6 +17,7 @@ import {
 import { ConcatRpcClient } from '../concat/concat-rpc-client.js';
 
 let client: ConcatRpcClient | null = null;
+let lastEngineProjectPath: string | null = null;
 
 function broadcast(channel: string, payload: unknown): void {
   for (const w of BrowserWindow.getAllWindows()) {
@@ -108,6 +109,50 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
   ipcMain.handle('concat:embed', (_e, rect: EmbedRect, viewport?: { width: number; height: number }) => concatEmbed(getWindow, rect, viewport));
   ipcMain.handle('concat:setBounds', (_e, rect: EmbedRect, viewport?: { width: number; height: number }) => concatSetBounds(getWindow, rect, viewport));
   ipcMain.handle('concat:detach', () => concatDetach());
+  ipcMain.handle('concat:hide', () => concatHideEngine());
+
+  // DoubleFilm 项目 ↔ Concat 项目 一对一映射：每个 DoubleFilm 项目对应
+  // F:\caches\桌面\Concat\DF-<projectId后6位>，切项目时先关上一个再开/建。
+  ipcMain.handle('concat:ensureProject', async (_e, info: { projectId: string }) => {
+    let lastErr = '';
+    let out: { ok: boolean; path: string; action?: string; error?: string } | null = null;
+    for (let attempt = 0; attempt < 2 && !out; attempt++) {
+      const c0 = await tryConnect();
+      if (!c0) { lastErr = '引擎未就绪'; break; }
+      const r = await doEnsureProject(c0, info.projectId);
+      if (r.ok) out = r; else {
+        lastErr = r.error ?? '';
+        client?.close(); client = null; // 强制重连后重试一次
+        await new Promise((res) => setTimeout(res, 600));
+      }
+    }
+    if (out) {
+      if (out.ok) lastEngineProjectPath = out.path;
+      return out;
+    }
+    return { ok: false, error: lastErr };
+  });
+  async function doEnsureProject(c: ConcatRpcClient, projectId: string): Promise<{ ok: boolean; path: string; action?: string; error?: string }> {
+    // RPC 的 project.create 只能写在引擎可写区（用户主目录内），GUI 老项目在 F 盘不受影响（只读打开）。
+    const root = process.env.CONCAT_PROJECT_DIR || `${process.env.USERPROFILE || 'C:\\Users\\1'}\\Documents\\ConcatProjects`;
+    try { require('fs').mkdirSync(root, { recursive: true }); } catch { /* 已存在 */ }
+    const path = `${root}\\DF-${String(projectId).slice(-6)}`;
+    const call = async (m: string, pr?: unknown) => {
+      try { return { ok: true, result: await c.call(m, pr) }; }
+      catch (e) { return { ok: false, error: String(e instanceof Error ? e.message : e) }; }
+    };
+    if (lastEngineProjectPath === path) {
+      const cur = await call('project.get', { path });
+      if (cur.ok) return { ok: true, path, action: 'already-open' };
+    }
+    if (lastEngineProjectPath && lastEngineProjectPath !== path) {
+      await call('project.close', { path: lastEngineProjectPath });
+    }
+    let r = await call('project.open', { path });
+    let action = 'opened';
+    if (!r.ok) { r = await call('project.create', { location: root, name: `DF-${String(projectId).slice(-6)}` }); action = 'created'; }
+    return { ok: r.ok, path, action, error: r.ok ? undefined : r.error };
+  }
   ipcMain.handle('concat:menu', (_e, target: string) => concatMenuClick(target));
 
   ipcMain.handle('concat:launch', () => launchConcat());

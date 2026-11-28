@@ -15,7 +15,7 @@ interface LlmJumpRequest {
 import { EditTab } from './edit-tab';
 import { ConcatHost } from '@/components/concat/concat-host';
 
-export function EditEngineHost({ llmJumpRequest = null }: { llmJumpRequest?: LlmJumpRequest | null }) {
+export function EditEngineHost({ llmJumpRequest = null, projectId }: { llmJumpRequest?: LlmJumpRequest | null; projectId?: string }) {
   const [engine, setEngine] = useState<EditorEngine>(getEditorEngine());
   if (engine === 'legacy') {
     return (
@@ -36,5 +36,5 @@ export function EditEngineHost({ llmJumpRequest = null }: { llmJumpRequest?: Llm
       </div>
     );
   }
-  return <ConcatHost />;
+  return <ConcatHost projectId={projectId} />;
 }

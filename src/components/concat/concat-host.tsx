@@ -31,7 +31,7 @@ const pillBtn: React.CSSProperties = {
 const STRIP_H = 30;
 const BAR_H_CSS = 32;
 
-export function ConcatHost() {
+export function ConcatHost({ projectId }: { projectId?: string }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const phaseRef = useRef<Phase>('starting');
@@ -75,9 +75,23 @@ export function ConcatHost() {
 
   useEffect(() => {
     void start();
-    return () => { void window.electronAPI?.concat?.detach(); };
+    // 切出剪辑页：只隐藏引擎窗口（不 detach），否则游离的引擎窗口会盖住其它页面。
+    return () => { void window.electronAPI?.concat?.hide?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 内嵌成功后：把 DoubleFilm 项目映射到专属 Concat 项目（共存不串台）。
+  const [projNote, setProjNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (phase !== 'embedded' || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      const r = await (window.electronAPI?.concat as unknown as { ensureProject?: (i: { projectId: string }) => Promise<{ ok: boolean; path?: string; action?: string; error?: string }> } | undefined)?.ensureProject?.({ projectId });
+      if (cancelled || !r) return;
+      setProjNote(r.ok ? `${r.action === 'created' ? '新建' : '打开'} ${r.path ?? ''}` : `项目映射失败：${r.error ?? ''}`);
+    })();
+    return () => { cancelled = true; };
+  }, [phase, projectId]);
 
   useEffect(() => {
     if (phase !== 'embedded') return;
@@ -108,6 +122,7 @@ export function ConcatHost() {
         <div style={{ flex: `0 0 ${STRIP_H}px`, display: 'flex', gap: 10, alignItems: 'center', padding: '0 12px', fontSize: 12, borderTop: '1px solid var(--border, #2a2a2e)', background: 'var(--card, #131316)', position: 'relative', zIndex: 5 }}>
           <span style={{ width: 7, height: 7, borderRadius: 999, background: '#4ade80', display: 'inline-block' }} />
           <span>剪辑引擎{version ? ` ${version}` : ''} · 已内嵌</span>
+          {projNote && <span style={{ opacity: 0.6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 360 }} title={projNote}>{projNote}</span>}
           <span style={{ flex: 1 }} />
           <button style={pillBtn} onClick={() => void start()}>重连</button>
           <button style={pillBtn} onClick={() => { void window.electronAPI?.concat?.detach(); setPhase('detached'); setMessage('可用「重新嵌入」再收回来。'); }}>弹出为独立窗口</button>

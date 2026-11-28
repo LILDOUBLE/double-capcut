@@ -301,6 +301,13 @@ export function concatSetBounds(
   return { ok: true };
 }
 
+/** 切出剪辑页：只隐藏引擎窗口（保持内嵌状态），避免游离窗口盖住其它页面。 */
+export function concatHideEngine(): { ok: boolean } {
+  if (!docked) return { ok: false };
+  ShowWindowW(docked.hwnd, 0); // SW_HIDE
+  return { ok: true };
+}
+
 export function concatDetach(): { ok: boolean; was: boolean } {
   if (!docked) return { ok: true, was: false };
   const { hwnd, style, exStyle } = docked;

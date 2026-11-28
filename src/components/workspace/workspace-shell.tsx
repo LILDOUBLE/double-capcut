@@ -1511,7 +1511,7 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
             {state.activeTab === 'elements' && <ElementsTab />}
             {state.activeTab === 'create' && <CreateTab />}
             {directorMounted.current && <div hidden={state.activeTab !== 'director'} style={state.activeTab === 'director' ? { display: 'contents' } : undefined}><DirectorTab /></div>}
-            {state.activeTab === 'edit' && <EditEngineHost llmJumpRequest={llmJumpRequest} />}
+            {state.activeTab === 'edit' && <EditEngineHost llmJumpRequest={llmJumpRequest} projectId={projectId} />}
             <div className={`workspace-tab-panel${state.activeTab === 'llm' ? ' workspace-tab-panel--active' : ''}`}>
               <LLMTab
                 projectId={projectId}
