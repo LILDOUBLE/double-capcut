@@ -48,10 +48,10 @@ export function ConcatHost({ projectId }: { projectId?: string }) {
     const strip = phaseRef.current === 'embedded' ? STRIP_H : 0;
     // 上探一个引擎自带标题条的高度（32 CSS px）：该条被主进程 SetWindowRgn 裁掉，
     // 藏在应用栏后面，于是引擎内容正好贴住应用栏底边。
-    const anchor = document.querySelector('.top-nav__left-menus button') as HTMLElement | null;
+    // menuInset（把引擎窗右移让自绘下拉对齐顶栏按钮）已撤：代价是左侧整条空白带+漏出底层页面，
+    // 得不偿失。下拉固定开在引擎左缘（约 logo 下方），这是 Slint 锚点，第三方引擎不可改。
     const out: { x: number; y: number; width: number; height: number; menuInset?: number } =
       { x: r.x, y: r.y - BAR_H_CSS, width: r.width, height: r.height - strip + BAR_H_CSS };
-    if (anchor) out.menuInset = anchor.getBoundingClientRect().x;
     return out;
   }, []);
 
