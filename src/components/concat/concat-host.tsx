@@ -48,7 +48,11 @@ export function ConcatHost({ projectId }: { projectId?: string }) {
     const strip = phaseRef.current === 'embedded' ? STRIP_H : 0;
     // 上探一个引擎自带标题条的高度（32 CSS px）：该条被主进程 SetWindowRgn 裁掉，
     // 藏在应用栏后面，于是引擎内容正好贴住应用栏底边。
-    return { x: r.x, y: r.y - BAR_H_CSS, width: r.width, height: r.height - strip + BAR_H_CSS };
+    const anchor = document.querySelector('.top-nav__left-menus button') as HTMLElement | null;
+    const out: { x: number; y: number; width: number; height: number; menuInset?: number } =
+      { x: r.x, y: r.y - BAR_H_CSS, width: r.width, height: r.height - strip + BAR_H_CSS };
+    if (anchor) out.menuInset = anchor.getBoundingClientRect().x;
+    return out;
   }, []);
 
   const start = useCallback(async () => {

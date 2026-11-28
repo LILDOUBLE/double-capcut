@@ -84,6 +84,9 @@ export interface EmbedRect {
   y: number;
   width: number;
   height: number;
+  /** 应用栏里第一个引擎菜单按钮的左缘（CSS 视口 x）。引擎窗口整体右移相应量，
+      使其自绘菜单/下拉恰好出现在我们按钮的正下方。 */
+  menuInset?: number;
 }
 
 interface Docked {
@@ -248,6 +251,13 @@ function applyBounds(hwnd: unknown, win: BrowserWindow): void {
   lastPhys = r;
   if (lastViewport && lastViewport.width > 0) lastScale.x = r.width / lastViewport.width;
   if (lastViewport && lastViewport.height > 0) lastScale.y = r.height / lastViewport.height;
+  if (lastRect.menuInset) {
+    // 引擎自绘菜单左缘≈16 逻辑px；把窗口右移到「文件」按钮下对齐（右缘不变）。
+    const perCss = lastViewport && lastViewport.width > 0 ? r.width / lastViewport.width : 1;
+    const off = Math.max(0, Math.round((lastRect.menuInset - 16) * perCss));
+    r.x += off;
+    r.width = Math.max(640, r.width - off);
+  }
   MoveWindowW(hwnd, r.x, r.y, r.width, r.height, true);
   if (!prev || prev.width !== r.width || prev.height !== r.height) updateClip(hwnd);
   console.log('[concat-dock] phys=%j', r);
@@ -368,31 +378,47 @@ function hookDisplayMetrics(): void {
   });
 }
 
-// 引擎菜单栏菜单用 Alt 助记键打开（实测 Alt+F/E/V 有效）：ToDesk 虚拟屏下鼠标注入不可靠，
-// 键盘 keybd_event 是已验证可达 Slint 的通道。导出是按钮非菜单，仍走点击。
+// 引擎菜单用 Alt 助记键打开（实测 Alt+F/E/V 有效）：程序化鼠标注入到不了 Slint，
+// 键盘 keybd_event 是已验证通道。action 由 UIA 探测的当前开合状态决定：
+// 同一菜单再点=Esc 关；菜单开着点别的=Esc 后开新菜单（否则两个下拉会叠着）。导出是按钮，仍走点击。
 const MENU_ALT_KEY: Record<string, string> = { file: 'F', edit: 'E', view: 'V' };
 
-export async function concatMenuClick(target: string): Promise<{ ok: boolean; error?: string }> {
+function keyTap(vk: number): void {
+  KeybdEvW(vk, 0, 0, null);
+  sleepSync(25);
+  KeybdEvW(vk, 0, 0x0002, null);
+}
+
+export async function concatMenuClick(
+  target: string,
+  action: 'open' | 'close' | 'switch' = 'open',
+): Promise<{ ok: boolean; error?: string }> {
   const altKey = MENU_ALT_KEY[target];
-  if (altKey && docked) {
-    const hwnd = docked.hwnd;
+  const hwnd = docked?.hwnd ?? findConcatWindow();
+  if (altKey && hwnd) {
     SetWindowPosTop(hwnd);
     SetForegroundWindowW(hwnd);
+    await new Promise((r) => setTimeout(r, 50));
+    if (action !== 'open') keyTap(0x1b); // Esc
+    if (action === 'close') {
+      console.log(`[concat-dock] menuEsc ${target} (was open)`);
+      return { ok: true };
+    }
     await new Promise((r) => setTimeout(r, 90));
     const vk = altKey.charCodeAt(0);
     KeybdEvW(0x12, 0, 0, null); // Alt down
-    sleepSync(40);
+    sleepSync(25);
     KeybdEvW(vk, 0, 0, null);
-    sleepSync(40);
+    sleepSync(25);
     KeybdEvW(vk, 0, 0x0002, null);
-    sleepSync(40);
+    sleepSync(25);
     KeybdEvW(0x12, 0, 0x0002, null); // Alt up
-    console.log(`[concat-dock] menuAlt ${target}=${altKey} fg=${GetForegroundWindowW() === hwnd}`);
-    await new Promise((r) => setTimeout(r, 260));
+    console.log(`[concat-dock] menuAlt ${target}=${altKey} action=${action} fg=${GetForegroundWindowW() === hwnd}`);
+    await new Promise((r) => setTimeout(r, 120));
     return { ok: true };
   }
   if (!docked || !lastPhys || menuClickBusy) return { ok: false, error: `未内嵌或忙(docked=${!!docked} phys=${!!lastPhys} busy=${menuClickBusy})` };
-  const { hwnd } = docked;
+  const clickHwnd = docked.hwnd;
   const t = MENU_CLICK_X[target];
   const rt = RIGHT_CLICK_X[target];
   if (t === undefined && rt === undefined) return { ok: false, error: `未知菜单目标 ${target}` };
@@ -401,20 +427,20 @@ export async function concatMenuClick(target: string): Promise<{ ok: boolean; er
   menuClickBusy = true;
   console.log(`[concat-dock] menuClick ${target} cx=${cx} cy=${cy} phys=${JSON.stringify(lastPhys)}`);
   try {
-    updateClip(hwnd, false, cx);
-    SetWindowPosTop(hwnd);
-    SetForegroundWindowW(hwnd);
+    updateClip(clickHwnd, false, cx);
+    SetWindowPosTop(clickHwnd);
+    SetForegroundWindowW(clickHwnd);
     await new Promise((r) => setTimeout(r, 80));
     // Slint 会吞「非活动窗口的第一击」（用户上一击在 Electron 顶栏，引擎必然失活）。
     // 若仍未激活，先在标题条空白处点一发「激活击」，再点真正的菜单项。
-    if (GetForegroundWindowW() !== hwnd) {
+    if (GetForegroundWindowW() !== clickHwnd) {
       const blank = lastPhys.x + Math.round(lastPhys.width * 0.7);
       sendClick(blank, lastPhys.y + cy);
       console.log(`[concat-dock] activation click (fg was ${GetForegroundWindowW()})`);
       await new Promise((r) => setTimeout(r, 150));
     }
     sendClick(lastPhys.x + cx, lastPhys.y + cy);
-    console.log(`[concat-dock] sendClick done at (${lastPhys.x + cx},${lastPhys.y + cy}) fg=${GetForegroundWindowW() === hwnd}`);
+    console.log(`[concat-dock] sendClick done at (${lastPhys.x + cx},${lastPhys.y + cy}) fg=${GetForegroundWindowW() === clickHwnd}`);
     // Slint 的下拉是窗口内绘制（OS 层探测不到），且弹窗顶边在裁剪线以下、
     // 重裁后依然可见可点（实测）。所以解裁只保持极短窗口让点击落到引擎标题条，
     // 避免引擎标题条闪回"原位置"太久。

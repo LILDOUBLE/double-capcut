@@ -152,6 +152,36 @@ def open_project(w, hwnd, name):
     return {'ok': False, 'reason': 'open-timeout'}
 
 
+MENU_MARKERS = {'关闭项目': 'file', '在播放头处分割': 'edit', '跳到开头': 'view'}
+
+
+def menu_open(w):
+    # 深度限制单遍扫描：下拉里各菜单独有的条目名出现=该菜单开着。命中即停。
+    hit = {}
+
+    def walk(c, d):
+        if d > 6 or hit:
+            return
+        try:
+            children = c.GetChildren()
+        except Exception:
+            return
+        for ch in children:
+            if hit:
+                return
+            try:
+                nm = ch.Name
+            except Exception:
+                nm = ''
+            if nm in MENU_MARKERS:
+                hit['m'] = MENU_MARKERS[nm]
+                return
+            walk(ch, d + 1)
+
+    walk(w, 0)
+    return {'open': hit.get('m')}
+
+
 def main():
     for line in sys.stdin:
         line = line.strip()
@@ -173,6 +203,8 @@ def main():
                 resp = {'id': rid, 'result': state_of(w)}
             elif op == 'open':
                 resp = {'id': rid, 'result': open_project(w, hwnd, req.get('name', ''))}
+            elif op == 'menu':
+                resp = {'id': rid, 'result': menu_open(w)}
             elif op == 'close':
                 resp = {'id': rid, 'result': close_project(w, hwnd)}
             else:

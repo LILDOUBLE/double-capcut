@@ -171,7 +171,16 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
     return r;
   });
 
-  ipcMain.handle('concat:menu', (_e, target: string) => concatMenuClick(target));
+  ipcMain.handle('concat:menu', async (_e, target: string) => {
+    // 先探当前哪个引擎菜单开着：同菜单再点=关；开着别的=切。探测失败就当没开直接开。
+    let action: 'open' | 'close' | 'switch' = 'open';
+    try {
+      const st = await uiaRequest('menu', {}, 6000);
+      const open = (st?.result as { open?: string } | null)?.open ?? null;
+      if (open) action = open === target ? 'close' : 'switch';
+    } catch { /* 探针失败：退回普通打开 */ }
+    return concatMenuClick(target, action);
+  });
 
   ipcMain.handle('concat:launch', () => launchConcat());
   ipcMain.handle('concat:stop', async () => {
