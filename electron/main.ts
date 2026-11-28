@@ -470,21 +470,24 @@ app.whenReady().then(async () => {
       pmWindow = null;
       return { ok: true };
     }
-    // Create/show main window and send the project to open
+    // Create/show main window and send the project to open.
+    // 隐藏窗的 ready-to-show 依赖首帧绘制，GPU/合成状态不佳时会永不触发（splash 同款坑），
+    // 项目就一直打不开。改用 did-finish-load + 2.5s 兜底双保险。
     if (!mainWindow || mainWindow.isDestroyed()) {
       mainWindow = createMainWindow();
     }
-    mainWindow.once('ready-to-show', () => {
-      mainWindow?.maximize();
-      mainWindow?.show();
-      mainWindow?.webContents.send('pm:open-project', id, useSqlite);
-    });
-    // If already loaded, send immediately
-    if (mainWindow.webContents.getURL() !== '') {
+    const sendProject = () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
       mainWindow.maximize();
       mainWindow.show();
       mainWindow.webContents.send('pm:open-project', id, useSqlite);
+    };
+    if (mainWindow.webContents.getURL() !== '') {
+      sendProject();
+    } else {
+      mainWindow.webContents.once('did-finish-load', sendProject);
     }
+    setTimeout(sendProject, 2500);
     // Close PM window
     pmWindow?.close();
     pmWindow = null;
