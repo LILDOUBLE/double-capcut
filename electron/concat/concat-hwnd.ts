@@ -389,6 +389,40 @@ function keyTap(vk: number): void {
   KeybdEvW(vk, 0, 0x0002, null);
 }
 
+/** 内嵌时引擎「导出」在标题条条带里（region 裁剪后点不进去）：
+    open=true 在导出位开缺口（此时 python mouse_event 可达），open=false 恢复常规裁剪。 */
+export function concatExportNotch(open: boolean): boolean {
+  if (!docked || !lastPhys) return false;
+  if (!open) { updateClip(docked.hwnd); return true; }
+  const cx = Math.max(4, lastPhys.width - Math.round(RIGHT_CLICK_X.export * lastScale.x));
+  updateClip(docked.hwnd, false, cx);
+  return true;
+}
+
+/** 引擎快捷键通道（keybd_event 从 Electron 主进程实测可达 Slint，python 子进程不可达）：
+    导出=Ctrl+E（官方快捷键），开合由 UIA sheet 探针在 ipc 层判定后选择动作。 */
+export async function concatEngineShortcut(kind: 'export' | 'escape'): Promise<{ ok: boolean }> {
+  const hwnd = docked?.hwnd ?? findConcatWindow();
+  if (!hwnd) return { ok: false };
+  SetWindowPosTop(hwnd);
+  SetForegroundWindowW(hwnd);
+  await new Promise((r) => setTimeout(r, 60));
+  if (kind === 'export') {
+    KeybdEvW(0x11, 0, 0, null); // Ctrl down
+    sleepSync(25);
+    KeybdEvW(0x45, 0, 0, null); // E down
+    sleepSync(25);
+    KeybdEvW(0x45, 0, 0x0002, null);
+    sleepSync(25);
+    KeybdEvW(0x11, 0, 0x0002, null); // Ctrl up
+  } else {
+    keyTap(0x1b);
+  }
+  await new Promise((r) => setTimeout(r, 120));
+  console.log(`[concat-dock] engineShortcut ${kind} fg=${GetForegroundWindowW() === hwnd}`);
+  return { ok: true };
+}
+
 export async function concatMenuClick(
   target: string,
   action: 'open' | 'close' | 'switch' = 'open',

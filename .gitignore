@@ -45,3 +45,6 @@ studio-mobile-baseline.png
 
 # vite build hash chunks (byproducts)
 dist-electron/main-*.js
+
+dist-electron/models-*.js
+@AutomationLog.txt

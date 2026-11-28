@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync } from 'fs';
 import { BrowserWindow, ipcMain } from 'electron';
 import type { EmbedRect } from '../concat/concat-hwnd.js';
-import { concatDetach, concatEmbed, concatHideEngine, concatIsEmbedded, concatMenuClick, concatSetBounds } from '../concat/concat-hwnd.js';
+import { concatDetach, concatEmbed, concatEngineShortcut, concatHideEngine, concatIsEmbedded, concatMenuClick, concatSetBounds } from '../concat/concat-hwnd.js';
 import {
   clearStaleAutomation,
   concatEngineStatus,
@@ -172,6 +172,24 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
   });
 
   ipcMain.handle('concat:menu', async (_e, target: string) => {
+    if (target === 'export') {
+      // 导出=官方快捷键 Ctrl+E，由 Electron 主进程发（keybd 实测可达引擎；python 子进程发会丢）。
+      // UIA 探针判开合：已开再点=Escape 关。sheet 在窗口内绘制，不受标题条裁剪影响。
+      const isOpen = async (): Promise<boolean> => {
+        try {
+          const s = await uiaRequest('sheet', {}, 8000);
+          return Boolean((s?.result as { open?: boolean } | undefined)?.open);
+        } catch { return false; }
+      };
+      const wasOpen = await isOpen();
+      await concatEngineShortcut(wasOpen ? 'escape' : 'export');
+      for (let i = 0; i < 8; i++) {
+        const now = await isOpen();
+        if (now !== wasOpen) return { ok: true };
+        await new Promise((res) => setTimeout(res, 250));
+      }
+      return { ok: false, error: wasOpen ? '导出面板未能关闭' : '导出面板未出现' };
+    }
     // 先探当前哪个引擎菜单开着：同菜单再点=关；开着别的=切。探测失败就当没开直接开。
     let action: 'open' | 'close' | 'switch' = 'open';
     try {
