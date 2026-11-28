@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 防腐层 · IPC 边界：渲染进程只看到端口 API，不直接碰 Concat 的方言。
 // 引擎选择遵循 Branch by Abstraction：剪辑页渲染哪个编辑器由 editor-engine 开关决定。
+import { existsSync, mkdirSync } from 'fs';
 import { BrowserWindow, ipcMain } from 'electron';
 import type { EmbedRect } from '../concat/concat-hwnd.js';
 import { concatDetach, concatEmbed, concatHideEngine, concatIsEmbedded, concatMenuClick, concatSetBounds } from '../concat/concat-hwnd.js';
@@ -136,7 +137,7 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
   async function doEnsureProject(c: ConcatRpcClient, projectId: string): Promise<{ ok: boolean; path: string; name?: string; action?: string; error?: string }> {
     // RPC 的 project.create 只能写在引擎可写区（用户主目录内），GUI 老项目在 F 盘不受影响（只读打开）。
     const root = process.env.CONCAT_PROJECT_DIR || `${process.env.USERPROFILE || 'C:\\Users\\1'}\\Documents\\ConcatProjects`;
-    try { require('fs').mkdirSync(root, { recursive: true }); } catch { /* 已存在 */ }
+    try { mkdirSync(root, { recursive: true }); } catch { /* 已存在 */ }
     const path = `${root}\\DF-${String(projectId).slice(-6)}`;
     const call = async (m: string, pr?: unknown) => {
       try { return { ok: true, result: await c.call(m, pr) }; }
@@ -147,11 +148,14 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
       // 只解 RPC 远程打开的锁；GUI 原生打开的项目由 UIA 驱动走「文件→关闭项目」。
       await call('project.close', { path: lastEngineProjectPath });
     }
-    const list = await call('project.list');
-    const names: string[] = Array.isArray(list.result) ? (list.result as Array<{ name?: string }>).map((x) => x?.name ?? '') : [];
-    if (names.includes(name)) return { ok: true, path, name, action: 'exists' };
+    // 官方语义：project.list 是「本机最近打开」的 recents，会滚动淘汰——不能当存在性判据；
+    // 项目=文件夹（含 concat.json），直接看盘。create 会顺带打开并占住项目（API 持锁，
+    // GUI 点它会被「远程 API 打开」挡住），所以建完立刻 close 释放，让 GUI 能原生打开。
+    if (existsSync(`${path}\\concat.json`)) return { ok: true, path, name, action: 'exists' };
     const cr = await call('project.create', { location: root, name });
-    return cr.ok ? { ok: true, path, name, action: 'created' } : { ok: false, path, name, error: cr.error };;
+    if (!cr.ok) return { ok: false, path, name, error: cr.error };
+    await call('project.close', { path, save: true });
+    return { ok: true, path, name, action: 'created' };
   }
   ipcMain.handle('concat:ui', async (_e, op: string, arg?: { name?: string }) => {
     if (op === 'open' && lastEngineProjectPath) {
