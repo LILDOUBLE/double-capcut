@@ -36,6 +36,7 @@ const GetWindowRgnBoxW = user32.func('int GetWindowRgnBox(void*, void*)');
 const IsWindowVisibleW = user32.func('bool IsWindowVisible(void*)');
 const gdi32 = koffi.load('gdi32.dll');
 const CreateRectRgnW = gdi32.func('void* CreateRectRgn(int, int, int, int)');
+const CombineRgnW = gdi32.func('int CombineRgn(void*, void*, void*, int)');
 const SetRectRgnW = gdi32.func('bool SetRectRgn(void*, int, int, int, int)');
 const DeleteObjectW = gdi32.func('bool DeleteObject(void*)');
 
@@ -112,13 +113,24 @@ function sendClick(x: number, y: number): void {
 function clipTopPx(full = false): number {
   return full ? 0 : Math.max(1, Math.round(BAR_H_LOGICAL * lastScale.y));
 }
-function updateClip(hwnd: unknown, full = false): void {
+function updateClip(hwnd: unknown, full = false, notchCx = Number.NaN): void {
   if (!lastPhys) return;
   // SetWindowRgn 之后区域句柄归窗口所有，不能再复用旧句柄（被系统清掉后 SetRectRgn 会失效），
   // 每次都用新区域对象并删除上一个。
   const prev = clipRgn;
   const top = clipTopPx(full);
-  clipRgn = CreateRectRgnW(0, top, lastPhys.width + 8, lastPhys.height + 8);
+  if (!full && Number.isFinite(notchCx)) {
+    // 点击瞬间只露出点击点上方一个小缺口（引擎标题条在那里，需要可见+可点），
+    // 避免整窗解除裁剪时整条引擎标题条（系统强调色浅蓝）横盖在应用栏上闪一下。
+    const r1 = CreateRectRgnW(0, top, lastPhys.width + 8, lastPhys.height + 8);
+    const r2 = CreateRectRgnW(notchCx - 60, 0, notchCx + 60, top + 2);
+    const comb = CreateRectRgnW(0, 0, 1, 1);
+    CombineRgnW(comb, r1, r2, 2); // RGN_OR
+    DeleteObjectW(r1); DeleteObjectW(r2);
+    clipRgn = comb;
+  } else {
+    clipRgn = CreateRectRgnW(0, top, lastPhys.width + 8, lastPhys.height + 8);
+  }
   SetWindowRgnW(hwnd, clipRgn, true);
   if (prev) DeleteObjectW(prev);
 }
@@ -349,7 +361,7 @@ export async function concatMenuClick(target: string): Promise<{ ok: boolean; er
   const cy = Math.round(BAR_CLICK_Y * lastScale.y);
   menuClickBusy = true;
   try {
-    updateClip(hwnd, true);
+    updateClip(hwnd, false, cx);
     SetForegroundWindowW(hwnd);
     await new Promise((r) => setTimeout(r, 80));
     sendClick(lastPhys.x + cx, lastPhys.y + cy);
