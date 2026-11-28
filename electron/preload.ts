@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     menu: (target: string) => ipcRenderer.invoke('concat:menu', target),
     hide: () => ipcRenderer.invoke('concat:hide'),
     ensureProject: (info: { projectId: string }) => ipcRenderer.invoke('concat:ensureProject', info),
+    ui: (op: string, arg?: unknown) => ipcRenderer.invoke('concat:ui', op, arg),
     onEvent: (cb: (e: { method: string; params?: unknown }) => void) => {
       const listener = (_event: unknown, e: { method: string; params?: unknown }) => cb(e);
       ipcRenderer.on('concat:event', listener);

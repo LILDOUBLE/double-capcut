@@ -30,6 +30,11 @@ const MOUSEINPUT_S = koffi.struct('KMOUSEINPUT', { dx: 'long', dy: 'long', mouse
 const MOUSEUNION_S = koffi.union('KMOUSEUNION', { mi: 'KMOUSEINPUT' });
 const INPUT_S = koffi.struct('KINPUT', { type: 'uint32', i: 'KMOUSEUNION' });
 const SetForegroundWindowW = user32.func('bool SetForegroundWindow(void*)');
+const GetForegroundWindowW = user32.func('void* GetForegroundWindow()');
+const KeybdEvW = user32.func('void keybd_event(uint8, uint8, uint32, void*)');
+const GetSystemMetricsW = user32.func('int GetSystemMetrics(int)');
+const MouseEvW = user32.func('void mouse_event(uint32, uint32, uint32, int32, void*)');
+const SetWindowPosTop = (hwnd: unknown): void => { SetWindowPosW(hwnd, null, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); };
 const GetWindowW = user32.func('void* GetWindow(void*, uint32_t)');
 const SetWindowRgnW = user32.func('int SetWindowRgn(void*, void*, bool)');
 const GetWindowRgnBoxW = user32.func('int GetWindowRgnBox(void*, void*)');
@@ -100,14 +105,26 @@ let menuClickBusy = false;
 
 /** 设置/解除引擎标题条裁剪。menuOpen=true 时整窗不裁（引擎菜单需要可见+可点）。 */
 /** 真实注入一次左键点击（引擎对 PostMessage 送进来的鼠标消息不响应，必须 SendInput）。 */
+function sleepSync(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch { /* ignore */ }
+}
+
+// ToDesk/虚拟屏环境实测：SetCursorPos/SendInput 注入被吞（光标钉死 0,0，Slint 收不到点击），
+// 而 mouse_event(MOUSEEVENTF_ABSOLUTE) 有效。坐标按主屏物理分辨率归一到 0..65535，
+// 事件序列：ABS 移动 → 左键按下 → 左键抬起（按下/抬起沿用当前位置，不需要再带坐标）。
 function sendClick(x: number, y: number): void {
-  SetCursorPosW(x, y);
-  for (const flag of [0x0002, 0x0004]) {
-    const inp = koffi.alloc('KINPUT', 1);
-    koffi.encode(inp, 'KINPUT', { type: 0, i: { mi: { dx: 0, dy: 0, mouseData: 0, dwFlags: flag, time: 0, dwExtraInfo: 0n } } });
-    SendInputW(1, inp, koffi.sizeof('KINPUT'));
-    koffi.free(inp);
-  }
+  const pw = Math.max(1, GetSystemMetricsW(0));
+  const ph = Math.max(1, GetSystemMetricsW(1));
+  const nx = Math.max(0, Math.min(65535, Math.round((x * 65535) / pw)));
+  const ny = Math.max(0, Math.min(65535, Math.round((y * 65535) / ph)));
+  MouseEvW(0x8000 | 0x0001, nx, ny, 0, null); // MOVE | ABSOLUTE
+  sleepSync(30);
+  MouseEvW(0x8000 | 0x0002, nx, ny, 0, null); // LBUTTONDOWN | ABSOLUTE
+  sleepSync(40);
+  MouseEvW(0x8000 | 0x0004, nx, ny, 0, null); // LBUTTONUP | ABSOLUTE
+  // 兜底：若用户后续需要系统光标跟随，不影响点击已送达的事实。
 }
 
 function clipTopPx(full = false): number {
@@ -351,8 +368,30 @@ function hookDisplayMetrics(): void {
   });
 }
 
+// 引擎菜单栏菜单用 Alt 助记键打开（实测 Alt+F/E/V 有效）：ToDesk 虚拟屏下鼠标注入不可靠，
+// 键盘 keybd_event 是已验证可达 Slint 的通道。导出是按钮非菜单，仍走点击。
+const MENU_ALT_KEY: Record<string, string> = { file: 'F', edit: 'E', view: 'V' };
+
 export async function concatMenuClick(target: string): Promise<{ ok: boolean; error?: string }> {
-  if (!docked || !lastPhys || menuClickBusy) return { ok: false, error: '未内嵌或忙' };
+  const altKey = MENU_ALT_KEY[target];
+  if (altKey && docked) {
+    const hwnd = docked.hwnd;
+    SetWindowPosTop(hwnd);
+    SetForegroundWindowW(hwnd);
+    await new Promise((r) => setTimeout(r, 90));
+    const vk = altKey.charCodeAt(0);
+    KeybdEvW(0x12, 0, 0, null); // Alt down
+    sleepSync(40);
+    KeybdEvW(vk, 0, 0, null);
+    sleepSync(40);
+    KeybdEvW(vk, 0, 0x0002, null);
+    sleepSync(40);
+    KeybdEvW(0x12, 0, 0x0002, null); // Alt up
+    console.log(`[concat-dock] menuAlt ${target}=${altKey} fg=${GetForegroundWindowW() === hwnd}`);
+    await new Promise((r) => setTimeout(r, 260));
+    return { ok: true };
+  }
+  if (!docked || !lastPhys || menuClickBusy) return { ok: false, error: `未内嵌或忙(docked=${!!docked} phys=${!!lastPhys} busy=${menuClickBusy})` };
   const { hwnd } = docked;
   const t = MENU_CLICK_X[target];
   const rt = RIGHT_CLICK_X[target];
@@ -360,11 +399,22 @@ export async function concatMenuClick(target: string): Promise<{ ok: boolean; er
   const cx = t !== undefined ? Math.round(t * lastScale.x) : Math.max(4, lastPhys.width - Math.round(rt * lastScale.x));
   const cy = Math.round(BAR_CLICK_Y * lastScale.y);
   menuClickBusy = true;
+  console.log(`[concat-dock] menuClick ${target} cx=${cx} cy=${cy} phys=${JSON.stringify(lastPhys)}`);
   try {
     updateClip(hwnd, false, cx);
+    SetWindowPosTop(hwnd);
     SetForegroundWindowW(hwnd);
     await new Promise((r) => setTimeout(r, 80));
+    // Slint 会吞「非活动窗口的第一击」（用户上一击在 Electron 顶栏，引擎必然失活）。
+    // 若仍未激活，先在标题条空白处点一发「激活击」，再点真正的菜单项。
+    if (GetForegroundWindowW() !== hwnd) {
+      const blank = lastPhys.x + Math.round(lastPhys.width * 0.7);
+      sendClick(blank, lastPhys.y + cy);
+      console.log(`[concat-dock] activation click (fg was ${GetForegroundWindowW()})`);
+      await new Promise((r) => setTimeout(r, 150));
+    }
     sendClick(lastPhys.x + cx, lastPhys.y + cy);
+    console.log(`[concat-dock] sendClick done at (${lastPhys.x + cx},${lastPhys.y + cy}) fg=${GetForegroundWindowW() === hwnd}`);
     // Slint 的下拉是窗口内绘制（OS 层探测不到），且弹窗顶边在裁剪线以下、
     // 重裁后依然可见可点（实测）。所以解裁只保持极短窗口让点击落到引擎标题条，
     // 避免引擎标题条闪回"原位置"太久。

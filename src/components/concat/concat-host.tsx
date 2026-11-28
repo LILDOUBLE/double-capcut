@@ -86,9 +86,16 @@ export function ConcatHost({ projectId }: { projectId?: string }) {
     if (phase !== 'embedded' || !projectId) return;
     let cancelled = false;
     void (async () => {
-      const r = await (window.electronAPI?.concat as unknown as { ensureProject?: (i: { projectId: string }) => Promise<{ ok: boolean; path?: string; action?: string; error?: string }> } | undefined)?.ensureProject?.({ projectId });
+      const r = await (window.electronAPI?.concat as unknown as { ensureProject?: (i: { projectId: string }) => Promise<{ ok: boolean; path?: string; name?: string; action?: string; error?: string }> } | undefined)?.ensureProject?.({ projectId });
       if (cancelled || !r) return;
-      setProjNote(r.ok ? `${r.action === 'created' ? '新建' : '打开'} ${r.path ?? ''}` : `项目映射失败：${r.error ?? ''}`);
+      if (!r.ok) { setProjNote(`项目映射失败：${r.error ?? ''}`); return; }
+      setProjNote(`${r.action === 'created' ? '已新建' : '已准备'} ${r.name ?? r.path ?? ''}，正在编辑器中打开…`);
+      const ui = (window.electronAPI?.concat as unknown as { ui?: (op: string, arg?: unknown) => Promise<{ ok: boolean; result?: { ok?: boolean; reason?: string; how?: string }; error?: string }> } | undefined)?.ui;
+      if (!ui) return;
+      const g = await ui('open', { name: r.name });
+      if (cancelled) return;
+      const gr = g?.result;
+      setProjNote(g?.ok && gr?.ok ? `编辑器：${r.name ?? ''}` : `编辑器打开失败：${gr?.reason ?? g?.error ?? '未知错误'}`);
     })();
     return () => { cancelled = true; };
   }, [phase, projectId]);

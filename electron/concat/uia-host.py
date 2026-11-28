@@ -1,0 +1,187 @@
+# DoubleFilm Concat GUI 驱动：UIA + mouse_event（JSON lines 协议，stdin/stdout）
+# 背景：ToDesk/虚拟屏下 SetCursorPos/SendInput 注入失效；mouse_event(ABSOLUTE) 实测可达 Slint。
+# 欢迎页(项目未打开) 与 编辑器：卡片点击原生打开项目、文件->关闭项目 返回欢迎页；
+# RPC 远程打开的项目 GUI 不开编辑器（会弹"远程 API 打开"提示），所以打开一律走本驱动。
+import sys, json, time, ctypes
+
+try:
+    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+except Exception:
+    pass
+
+import uiautomation as ua  # noqa: E402
+
+user32 = ctypes.windll.user32
+
+
+def log(*a):
+    print('[uia-host]', *a, file=sys.stderr, flush=True)
+
+
+def find_engine(hwnd=None):
+    if hwnd:
+        try:
+            h = int(hwnd)
+            if user32.IsWindow(h):
+                return ua.ControlFromHandle(h), h
+        except Exception:
+            pass
+    # UIA 根窗口枚举可能不含该引擎窗口（弹窗样式被过滤），用 EnumWindows 兜底再包 UIA 控件
+    found = []
+    EnumProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def _cb(h, lparam):
+        if user32.IsWindowVisible(h):
+            t = ctypes.create_unicode_buffer(32)
+            user32.GetWindowTextW(h, t, 32)
+            if t.value == 'Concat':
+                found.append(h)
+        return True
+    user32.EnumWindows(EnumProc(_cb), 0)
+    for h in found:
+        try:
+            return ua.ControlFromHandle(h), h
+        except Exception:
+            continue
+    return None, None
+
+
+def click_phys(px, py):
+    pw = max(1, user32.GetSystemMetrics(0))
+    ph = max(1, user32.GetSystemMetrics(1))
+    nx = int(px * 65535 / pw)
+    ny = int(py * 65535 / ph)
+    user32.mouse_event(nx, ny, 0x8000 | 0x0001, 0)  # MOVE|ABSOLUTE
+    time.sleep(0.06)
+    user32.mouse_event(nx, ny, 0x0002, 0)
+    time.sleep(0.06)
+    user32.mouse_event(nx, ny, 0x0004, 0)
+
+
+def click_rect(r):
+    click_phys((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+
+
+def child_texts(w, limit=8):
+    out = []
+    try:
+        for k in w.GetChildren():
+            if k.Name:
+                out.append(k.Name)
+            if len(out) >= limit:
+                break
+    except Exception:
+        pass
+    return out
+
+
+def state_of(w):
+    names = child_texts(w)
+    if '欢迎回来' in names:
+        return {'state': 'welcome', 'project': None}
+    if '文件' in names and '编辑' in names:
+        project = None
+        try:
+            i = names.index('导出')
+            if i + 1 < len(names):
+                project = names[i + 1]
+        except ValueError:
+            pass
+        return {'state': 'editor', 'project': project}
+    return {'state': 'unknown', 'project': None}
+
+
+def wait_state(w, want, timeout=6.0):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        s = state_of(w)
+        if s['state'] == want:
+            return s
+        time.sleep(0.3)
+    return state_of(w)
+
+
+def raise_engine(hwnd):
+    user32.SetWindowPos(int(hwnd), 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+    time.sleep(0.15)
+
+
+def close_project(w, hwnd):
+    if state_of(w)['state'] != 'editor':
+        return {'ok': True, 'how': 'not-open'}
+    raise_engine(hwnd)
+    try:
+        wen = w.TextControl(Name='文件', searchDepth=8, searchWaitTime=2)
+    except Exception:
+        return {'ok': False, 'reason': 'no-file-menu'}
+    click_rect(wen.BoundingRectangle)
+    time.sleep(0.6)
+    try:
+        c = w.TextControl(Name='关闭项目', searchDepth=8, searchWaitTime=2)
+    except Exception:
+        user32.keybd_event(0x1B, 0, 0, 0)
+        user32.keybd_event(0x1B, 0, 2, 0)
+        return {'ok': False, 'reason': 'no-close-item'}
+    click_rect(c.BoundingRectangle)
+    s = wait_state(w, 'welcome', 5.0)
+    return {'ok': s['state'] == 'welcome', 'how': 'closed', 'state': s['state']}
+
+
+def open_project(w, hwnd, name):
+    s = state_of(w)
+    if s['state'] == 'editor' and s['project'] == name:
+        return {'ok': True, 'how': 'already'}
+    if s['state'] == 'editor':
+        r = close_project(w, hwnd)
+        if not r.get('ok'):
+            return {'ok': False, 'reason': 'close-failed:' + str(r.get('reason'))}
+    s = wait_state(w, 'welcome', 5.0)
+    if s['state'] != 'welcome':
+        return {'ok': False, 'reason': 'not-welcome:' + s['state']}
+    try:
+        card = w.ButtonControl(Name=name, searchDepth=3, searchWaitTime=2.5)
+    except Exception:
+        time.sleep(1.0)
+        try:
+            card = w.ButtonControl(Name=name, searchDepth=3, searchWaitTime=2.5)
+        except Exception:
+            return {'ok': False, 'reason': 'no-card'}
+    card.GetLegacyIAccessiblePattern().DoDefaultAction()
+    s = wait_state(w, 'editor', 8.0)
+    if s['state'] == 'editor':
+        return {'ok': True, 'how': 'native', 'project': s['project']}
+    return {'ok': False, 'reason': 'open-timeout'}
+
+
+def main():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except Exception:
+            continue
+        rid = req.get('id')
+        op = req.get('op')
+        try:
+            w, hwnd = find_engine(req.get('hwnd'))
+            if w is None and op not in ('ping',):
+                resp = {'id': rid, 'error': 'engine window not found'}
+            elif op == 'ping':
+                resp = {'id': rid, 'result': 'pong'}
+            elif op == 'state':
+                resp = {'id': rid, 'result': state_of(w)}
+            elif op == 'open':
+                resp = {'id': rid, 'result': open_project(w, hwnd, req.get('name', ''))}
+            elif op == 'close':
+                resp = {'id': rid, 'result': close_project(w, hwnd)}
+            else:
+                resp = {'id': rid, 'error': 'unknown op ' + str(op)}
+        except Exception as e:
+            resp = {'id': rid, 'error': f'{type(e).__name__}: {e}'}
+        sys.stdout.write(json.dumps(resp, ensure_ascii=False) + '\n')
+        sys.stdout.flush()
+
+
+if __name__ == '__main__':
+    main()

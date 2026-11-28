@@ -15,6 +15,7 @@ import {
   stopConcat,
 } from '../concat/concat-manager.js';
 import { ConcatRpcClient } from '../concat/concat-rpc-client.js';
+import { uiaRequest } from '../concat/uia-client.js';
 
 let client: ConcatRpcClient | null = null;
 let lastEngineProjectPath: string | null = null;
@@ -111,11 +112,11 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
   ipcMain.handle('concat:detach', () => concatDetach());
   ipcMain.handle('concat:hide', () => concatHideEngine());
 
-  // DoubleFilm 项目 ↔ Concat 项目 一对一映射：每个 DoubleFilm 项目对应
-  // F:\caches\桌面\Concat\DF-<projectId后6位>，切项目时先关上一个再开/建。
+  // DoubleFilm 项目 ↔ Concat 项目 一对一映射：DF-<projectId后6位>；此处只保证项目存在（RPC），
+  // 实际进入编辑器由 concat:ui open（UIA 驱动 GUI 原生打开，RPC 远程打开不进编辑器）。
   ipcMain.handle('concat:ensureProject', async (_e, info: { projectId: string }) => {
     let lastErr = '';
-    let out: { ok: boolean; path: string; action?: string; error?: string } | null = null;
+    let out: { ok: boolean; path: string; name?: string; action?: string; error?: string } | null = null;
     for (let attempt = 0; attempt < 2 && !out; attempt++) {
       const c0 = await tryConnect();
       if (!c0) { lastErr = '引擎未就绪'; break; }
@@ -132,7 +133,7 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
     }
     return { ok: false, error: lastErr };
   });
-  async function doEnsureProject(c: ConcatRpcClient, projectId: string): Promise<{ ok: boolean; path: string; action?: string; error?: string }> {
+  async function doEnsureProject(c: ConcatRpcClient, projectId: string): Promise<{ ok: boolean; path: string; name?: string; action?: string; error?: string }> {
     // RPC 的 project.create 只能写在引擎可写区（用户主目录内），GUI 老项目在 F 盘不受影响（只读打开）。
     const root = process.env.CONCAT_PROJECT_DIR || `${process.env.USERPROFILE || 'C:\\Users\\1'}\\Documents\\ConcatProjects`;
     try { require('fs').mkdirSync(root, { recursive: true }); } catch { /* 已存在 */ }
@@ -141,18 +142,31 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
       try { return { ok: true, result: await c.call(m, pr) }; }
       catch (e) { return { ok: false, error: String(e instanceof Error ? e.message : e) }; }
     };
-    if (lastEngineProjectPath === path) {
-      const cur = await call('project.get', { path });
-      if (cur.ok) return { ok: true, path, action: 'already-open' };
-    }
+    const name = `DF-${String(projectId).slice(-6)}`;
     if (lastEngineProjectPath && lastEngineProjectPath !== path) {
+      // 只解 RPC 远程打开的锁；GUI 原生打开的项目由 UIA 驱动走「文件→关闭项目」。
       await call('project.close', { path: lastEngineProjectPath });
     }
-    let r = await call('project.open', { path });
-    let action = 'opened';
-    if (!r.ok) { r = await call('project.create', { location: root, name: `DF-${String(projectId).slice(-6)}` }); action = 'created'; }
-    return { ok: r.ok, path, action, error: r.ok ? undefined : r.error };
+    const list = await call('project.list');
+    const names: string[] = Array.isArray(list.result) ? (list.result as Array<{ name?: string }>).map((x) => x?.name ?? '') : [];
+    if (names.includes(name)) return { ok: true, path, name, action: 'exists' };
+    const cr = await call('project.create', { location: root, name });
+    return cr.ok ? { ok: true, path, name, action: 'created' } : { ok: false, path, name, error: cr.error };;
   }
+  ipcMain.handle('concat:ui', async (_e, op: string, arg?: { name?: string }) => {
+    if (op === 'open' && lastEngineProjectPath) {
+      // 解锁：目标项目若曾被 RPC 远程打开，GUI 卡片点击会被「远程 API 打开」提示挡住。
+      const c = await tryConnect();
+      if (c) { try { await c.call('project.close', { path: lastEngineProjectPath }); } catch { /* 未开则报错可忽略 */ } }
+    }
+    const r = await uiaRequest(op, arg ?? {}, op === 'open' ? 60_000 : 15_000);
+    if (op === 'open' && r.ok && (r.result as { ok?: boolean } | undefined)?.ok) {
+      const nm = (r.result as { project?: string } | undefined)?.project ?? (arg?.name ?? '');
+      if (nm) lastEngineProjectPath = `${String(process.env.CONCAT_PROJECT_DIR || `${process.env.USERPROFILE || 'C:\\Users\\1'}\\Documents\\ConcatProjects`)}\\${nm}`;
+    }
+    return r;
+  });
+
   ipcMain.handle('concat:menu', (_e, target: string) => concatMenuClick(target));
 
   ipcMain.handle('concat:launch', () => launchConcat());
@@ -169,3 +183,4 @@ export function stopConcatClient(): void {
   client?.close();
   client = null;
 }
+
