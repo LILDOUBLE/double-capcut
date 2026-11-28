@@ -151,6 +151,15 @@ function updateClip(hwnd: unknown, full = false, notchCx = Number.NaN): void {
   } else {
     clipRgn = CreateRectRgnW(0, top, lastPhys.width + 8, lastPhys.height + 8);
   }
+  if (!full && menuNotch) {
+    // 外壳 DOM 下拉打开时挖洞：原生引擎窗永远压在 Electron 页面上，不挖洞下拉会被整个盖住。
+    const base = clipRgn;
+    const hole = CreateRectRgnW(menuNotch.x, menuNotch.y, menuNotch.x + menuNotch.w, menuNotch.y + menuNotch.h);
+    const comb = CreateRectRgnW(0, 0, 1, 1);
+    CombineRgnW(comb, base, hole, 4); // RGN_DIFF
+    DeleteObjectW(base); DeleteObjectW(hole);
+    clipRgn = comb;
+  }
   SetWindowRgnW(hwnd, clipRgn, true);
   if (prev) DeleteObjectW(prev);
 }
@@ -166,7 +175,7 @@ function startClipWatchdog(): void {
       const box = koffi.alloc('int', 4);
       GetWindowRgnBoxW(docked.hwnd, box);
       const boxTop = (koffi.decode(box, 'int', 4) as unknown as number[])[1];
-      const expected = menuClickBusy ? 0 : clipTopPx(false);
+      const expected = menuClickBusy ? 0 : (menuNotch ? Math.min(clipTopPx(false), menuNotch.y) : clipTopPx(false));
       if (Math.abs(boxTop - expected) > 3) {
         console.log('[concat-dock] clip wiped, re-apply top=%d', expected);
         updateClip(docked.hwnd, menuClickBusy);
@@ -389,6 +398,22 @@ function keyTap(vk: number): void {
   KeybdEvW(vk, 0, 0x0002, null);
 }
 
+/** 外壳下拉菜单的挖洞矩形（引擎窗本地物理 px）。null=恢复常规裁剪。 */
+let menuNotch: { x: number; y: number; w: number; h: number } | null = null;
+export function concatMenuNotch(cssRect: { x: number; y: number; w: number; h: number } | null): { ok: boolean } {
+  menuNotch = cssRect && cssRect.w > 2 && cssRect.h > 2
+    ? {
+        // 渲染层给的 cssRect 已是「引擎窗本地 CSS 坐标」（y 已含藏进顶栏的 32px），只需按缩放转物理。
+        x: Math.max(0, Math.round(cssRect.x * lastScale.x)),
+        y: Math.max(0, Math.round(cssRect.y * lastScale.y)),
+        w: Math.round(cssRect.w * lastScale.x),
+        h: Math.round(cssRect.h * lastScale.y),
+      }
+    : null;
+  if (docked) updateClip(docked.hwnd);
+  return { ok: true };
+}
+
 /** 内嵌时引擎「导出」在标题条条带里（region 裁剪后点不进去）：
     open=true 在导出位开缺口（此时 python mouse_event 可达），open=false 恢复常规裁剪。 */
 export function concatExportNotch(open: boolean): boolean {
@@ -397,6 +422,27 @@ export function concatExportNotch(open: boolean): boolean {
   const cx = Math.max(4, lastPhys.width - Math.round(RIGHT_CLICK_X.export * lastScale.x));
   updateClip(docked.hwnd, false, cx);
   return true;
+}
+
+/** 通用引擎快捷键（外壳菜单项动作通道）：抬起→前台→组合键。 */
+export async function concatEngineKey(combo: { vk: number; ctrl?: boolean; shift?: boolean; alt?: boolean }): Promise<{ ok: boolean; error?: string }> {
+  const hwnd = docked?.hwnd ?? findConcatWindow();
+  if (!hwnd) return { ok: false, error: '未找到引擎窗口' };
+  SetWindowPosTop(hwnd);
+  SetForegroundWindowW(hwnd);
+  await new Promise((r) => setTimeout(r, 60));
+  if (combo.ctrl) KeybdEvW(0x11, 0, 0, null);
+  if (combo.shift) KeybdEvW(0x10, 0, 0, null);
+  if (combo.alt) KeybdEvW(0x12, 0, 0, null);
+  sleepSync(25);
+  KeybdEvW(combo.vk, 0, 0, null);
+  sleepSync(25);
+  KeybdEvW(combo.vk, 0, 0x0002, null);
+  sleepSync(25);
+  if (combo.alt) KeybdEvW(0x12, 0, 0x0002, null);
+  if (combo.shift) KeybdEvW(0x10, 0, 0x0002, null);
+  if (combo.ctrl) KeybdEvW(0x11, 0, 0x0002, null);
+  return { ok: true };
 }
 
 /** 引擎快捷键通道（keybd_event 从 Electron 主进程实测可达 Slint，python 子进程不可达）：

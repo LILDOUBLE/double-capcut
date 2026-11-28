@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync } from 'fs';
 import { BrowserWindow, ipcMain } from 'electron';
 import type { EmbedRect } from '../concat/concat-hwnd.js';
-import { concatDetach, concatEmbed, concatEngineShortcut, concatHideEngine, concatIsEmbedded, concatMenuClick, concatSetBounds } from '../concat/concat-hwnd.js';
+import { concatDetach, concatEmbed, concatEngineKey, concatEngineShortcut, concatHideEngine, concatIsEmbedded, concatMenuClick, concatMenuNotch, concatSetBounds } from '../concat/concat-hwnd.js';
 import {
   clearStaleAutomation,
   concatEngineStatus,
@@ -200,6 +200,28 @@ export function registerConcatHandlers(getWindow: () => BrowserWindow | null): v
     return concatMenuClick(target, action);
   });
 
+  ipcMain.handle('concat:engineKey', (_e, combo: { vk: number; ctrl?: boolean; shift?: boolean; alt?: boolean }) =>
+    concatEngineKey(combo),
+  );
+  ipcMain.handle('concat:menuNotch', (_e, rect: { x: number; y: number; w: number; h: number } | null) =>
+    concatMenuNotch(rect),
+  );
+  // 无快捷键的菜单项：Alt 助记键开原生菜单（Electron 主进程发键）→ python host UIA 按名点击（鼠标通道 python 可达）。
+  ipcMain.handle('concat:engineItem', async (_e, arg: { menu: string; label: string }) => {
+    const openRes = await concatMenuClick(arg.menu, 'open');
+    if (!openRes.ok) return openRes;
+    await new Promise((r) => setTimeout(r, 380));
+    let clicked = false;
+    try {
+      const r = await uiaRequest('clickname', { label: arg.label }, 8000);
+      clicked = Boolean((r?.result as { ok?: boolean } | undefined)?.ok);
+    } catch { /* fallthrough */ }
+    if (!clicked) {
+      await new Promise((r) => setTimeout(r, 250));
+      await concatMenuClick(arg.menu, 'close'); // Esc 收尾，别把原生菜单晾着
+    }
+    return { ok: clicked, error: clicked ? undefined : `未找到菜单项：${arg.label}` };
+  });
   ipcMain.handle('concat:launch', () => launchConcat());
   ipcMain.handle('concat:stop', async () => {
     concatDetach();

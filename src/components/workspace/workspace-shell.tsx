@@ -17,6 +17,7 @@ import { DirectorTab } from '@/components/director/director-tab';
 import { createDefaultTimeline } from '@/lib/editor/timeline-operations';
 import { migrateSequenceToTimelines } from '@/lib/editor/timeline-migration';
 import { TopTabs, type LlmCopilotNavStatus } from './top-tabs';
+import { EngineMenus } from '../concat/engine-menus';
 import { WorkspaceLoadingState } from './workspace-loading-state';
 import { useCloudAuthRecovery } from './use-cloud-auth-recovery';
 import { ElementsTab } from '@/components/elements/elements-tab';
@@ -1458,19 +1459,7 @@ export function WorkspaceShell({ projectId, useSqlite = false, onBackToHome }: {
     <WorkspaceContext.Provider value={{ state, dispatch: wrappedDispatch, projectId }}>
       <TopTabs
         engineMenuLeft={
-          state.activeTab === 'edit' && getEditorEngine() === 'concat' ? (
-            <>
-              {(['file', 'edit', 'view'] as const).map((id) => (
-                <button
-                  key={id}
-                  className="top-nav__engine-tab"
-                  onClick={() => { void (window.electronAPI as unknown as { concat?: { menu?: (t: string) => Promise<unknown> } })?.concat?.menu?.(id); }}
-                >
-                  <span className="top-nav__tab-label">{id === 'file' ? '文件' : id === 'edit' ? '编辑' : '视图'}</span>
-                </button>
-              ))}
-            </>
-          ) : undefined
+          state.activeTab === 'edit' && getEditorEngine() === 'concat' ? <EngineMenus /> : undefined
         }
         engineExport={
           state.activeTab === 'edit' && getEditorEngine() === 'concat' ? (

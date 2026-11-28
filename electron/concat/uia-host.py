@@ -251,6 +251,17 @@ def main():
                 resp = {'id': rid, 'result': state_of(w)}
             elif op == 'open':
                 resp = {'id': rid, 'result': open_project(w, hwnd, req.get('name', ''))}
+            elif op == 'clickname':
+                label = req.get('label') or ''
+                try:
+                    c = w.TextControl(Name=label, searchDepth=8, searchWaitTime=1.0)
+                    okc = not c.IsOffscreen
+                    if okc:
+                        click_rect(c.BoundingRectangle)
+                        time.sleep(0.35)
+                    resp = {'id': rid, 'result': {'ok': bool(okc)}}
+                except Exception:
+                    resp = {'id': rid, 'result': {'ok': False, 'reason': 'not-found'}}
             elif op == 'sheet':
                 resp = {'id': rid, 'result': {'open': export_sheet(w)}}
             elif op == 'export':
